@@ -1,0 +1,20 @@
+/* "Nacht" style of the RedDragon theme: almost black with a dark red accent */
+
+@OBSThemeMeta {
+    name: 'Nacht';
+    id: 'com.reddragonnode.RedDragon.Night';
+    extends: 'com.reddragonnode.RedDragon';
+    author: 'RedDragonNode';
+    dark: 'true';
+}
+
+@OBSThemeVars {
+    --grey1: #4A4A4E;
+    --grey2: #3A3A3E;
+    --grey3: #2C2C30;
+    --grey4: #232326;
+    --grey5: #1B1B1E;
+    --grey6: #141416;
+    --grey7: #0E0E10;
+    --grey8: #070708;
+}

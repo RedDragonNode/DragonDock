@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- DragonCast: save the current layout (layout with a plus badge) -->
+  <rect x="2.5" y="3.5" width="14" height="13" rx="2" fill="none" stroke="#FFFFFF" stroke-width="1.7"/>
+  <line x1="7.5" y1="6.5" x2="7.5" y2="16.5" stroke="#FFFFFF" stroke-width="1.5"/>
+  <circle cx="17.5" cy="17.5" r="5.5" fill="#D92E45" stroke="#FFFFFF" stroke-width="1.2"/>
+  <line x1="17.5" y1="14.6" x2="17.5" y2="20.4" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+  <line x1="14.6" y1="17.5" x2="20.4" y2="17.5" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

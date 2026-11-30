@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- DragonCast layout icon: music -->
+  <path d="M9 17.5 V5.5 L20 3 V15" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linejoin="round"/>
+  <ellipse cx="6.5" cy="17.5" rx="2.8" ry="2.2" fill="#E33B57"/>
+  <ellipse cx="17.5" cy="15" rx="2.8" ry="2.2" fill="#E33B57"/>
+</svg>

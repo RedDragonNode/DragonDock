@@ -1,0 +1,17 @@
+/* "Glut" style of the RedDragon theme: warmer orange-red accent */
+
+@OBSThemeMeta {
+    name: 'Glut';
+    id: 'com.reddragonnode.RedDragon.Ember';
+    extends: 'com.reddragonnode.RedDragon';
+    author: 'RedDragonNode';
+    dark: 'true';
+}
+
+@OBSThemeVars {
+    --dragon1: #FF8A50;
+    --dragon2: #F2642A;
+    --dragon3: #CC4614;
+    --dragon4: #9E3410;
+    --dragon5: #70240B;
+}

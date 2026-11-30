@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- DragonDock emblem: an OBS-like window split into dock fields, one in dragon red with scales -->
+  <defs>
+    <linearGradient id="dock" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F46A7E"/>
+      <stop offset="0.5" stop-color="#D92E45"/>
+      <stop offset="1" stop-color="#7E1022"/>
+    </linearGradient>
+    <clipPath id="field">
+      <rect x="8" y="21" width="22" height="31" rx="3"/>
+    </clipPath>
+  </defs>
+  <rect x="3" y="7" width="58" height="50" rx="7" fill="#0F0C0D" stroke="#FFFFFF" stroke-width="2"/>
+  <path d="M3 16 H61" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="9" cy="11.5" r="1.8" fill="#D92E45"/>
+  <circle cx="14.5" cy="11.5" r="1.8" fill="#FFFFFF" fill-opacity="0.5"/>
+  <circle cx="20" cy="11.5" r="1.8" fill="#FFFFFF" fill-opacity="0.5"/>
+  <rect x="8" y="21" width="22" height="31" rx="3" fill="url(#dock)"/>
+  <g clip-path="url(#field)" fill="none" stroke="#FFFFFF" stroke-opacity="0.5" stroke-width="1.6" stroke-linecap="round">
+    <path d="M7 27 a4 4 0 0 0 8 0 M15 27 a4 4 0 0 0 8 0 M23 27 a4 4 0 0 0 8 0"/>
+    <path d="M11 34 a4 4 0 0 0 8 0 M19 34 a4 4 0 0 0 8 0"/>
+    <path d="M7 41 a4 4 0 0 0 8 0 M15 41 a4 4 0 0 0 8 0 M23 41 a4 4 0 0 0 8 0"/>
+  </g>
+  <rect x="8" y="21" width="22" height="31" rx="3" fill="none" stroke="#FFFFFF" stroke-width="1.8"/>
+  <rect x="34" y="21" width="22" height="13.5" rx="3" fill="#2A0A10" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="1.6"/>
+  <rect x="34" y="38.5" width="22" height="13.5" rx="3" fill="#2A0A10" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="1.6"/>
+  <path d="M38 27.75 H52 M38 45.25 H48" stroke="#D92E45" stroke-width="2" stroke-linecap="round"/>
+</svg>

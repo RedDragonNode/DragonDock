@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- DragonCast: manage layouts (gear) -->
+  <g fill="#FFFFFF" transform="translate(12 12)">
+    <rect x="-1.8" y="-10" width="3.6" height="5" rx="0.8"/>
+    <rect x="-1.8" y="-10" width="3.6" height="5" rx="0.8" transform="rotate(45)"/>
+    <rect x="-1.8" y="-10" width="3.6" height="5" rx="0.8" transform="rotate(90)"/>
+    <rect x="-1.8" y="-10" width="3.6" height="5" rx="0.8" transform="rotate(135)"/>
+    <rect x="-1.8" y="-10" width="3.6" height="5" rx="0.8" transform="rotate(180)"/>
+    <rect x="-1.8" y="-10" width="3.6" height="5" rx="0.8" transform="rotate(225)"/>
+    <rect x="-1.8" y="-10" width="3.6" height="5" rx="0.8" transform="rotate(270)"/>
+    <rect x="-1.8" y="-10" width="3.6" height="5" rx="0.8" transform="rotate(315)"/>
+  </g>
+  <circle cx="12" cy="12" r="6.6" fill="#FFFFFF"/>
+  <circle cx="12" cy="12" r="2.8" fill="#7A0E1C"/>
+</svg>

@@ -1,0 +1,9 @@
+/* Default style of the RedDragon theme (DragonCast plugin) */
+
+@OBSThemeMeta {
+    name: 'Drachenrot';
+    id: 'com.reddragonnode.RedDragon.Default';
+    extends: 'com.reddragonnode.RedDragon';
+    author: 'RedDragonNode';
+    dark: 'true';
+}
