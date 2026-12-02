@@ -143,8 +143,9 @@ protected:
 			hoverIndex = index;
 			update();
 			if (onHover)
-				onHover(index < 0 ? QString()
-					: zones[index].name.isEmpty() ? ZoneName(zones[index].zone) : zones[index].name);
+				onHover(index < 0                     ? QString()
+					: zones[index].name.isEmpty() ? ZoneName(zones[index].zone)
+								      : zones[index].name);
 		}
 	}
 
@@ -201,7 +202,8 @@ static QList<Template> Templates()
 		{QRectF(side + gap, 0, 1 - 2 * (side + gap), 1),
 		 {{QRectF(0, 0, side, 1), DockSnap::LeftFull}, {QRectF(1 - side, 0, side, 1), DockSnap::RightFull}}},
 		{QRectF(side + gap, 0, 1 - side - gap, 1),
-		 {{QRectF(0, 0, side, half), DockSnap::LeftTop}, {QRectF(0, 1 - half, side, half), DockSnap::LeftBottom}}},
+		 {{QRectF(0, 0, side, half), DockSnap::LeftTop},
+		  {QRectF(0, 1 - half, side, half), DockSnap::LeftBottom}}},
 		{QRectF(0, 0, 1 - side - gap, 1),
 		 {{QRectF(1 - side, 0, side, half), DockSnap::RightTop},
 		  {QRectF(1 - side, 1 - half, side, half), DockSnap::RightBottom}}},
@@ -235,8 +237,7 @@ static QList<Template> MonitorTemplates()
 		  z(0.5, 0.5, 0.5, 0.5, "Snap.ScreenBottomRight")}},
 		{QRectF(),
 		 {z(0, 0, 0.5, 0.5, "Snap.ScreenTopLeft"), z(0.5, 0, 0.5, 0.5, "Snap.ScreenTopRight"),
-		  z(0, 0.5, 0.5, 0.5, "Snap.ScreenBottomLeft"),
-		  z(0.5, 0.5, 0.5, 0.5, "Snap.ScreenBottomRight")}},
+		  z(0, 0.5, 0.5, 0.5, "Snap.ScreenBottomLeft"), z(0.5, 0.5, 0.5, 0.5, "Snap.ScreenBottomRight")}},
 		{QRectF(), {z(0, 0, 1, 0.5, "Snap.ScreenTopHalf"), z(0, 0.5, 1, 0.5, "Snap.ScreenBottomHalf")}},
 	};
 }
@@ -308,7 +309,8 @@ protected:
 			const QRectF r = Map(screen->geometry());
 			const bool isSelected = screen == selected;
 			const bool isHover = screen == hover;
-			p.setPen(QPen(isSelected ? kAccent.lighter(130) : QColor(255, 255, 255, isHover ? 110 : 60), 1.5));
+			p.setPen(QPen(isSelected ? kAccent.lighter(130) : QColor(255, 255, 255, isHover ? 110 : 60),
+				      1.5));
 			p.setBrush(isSelected ? kAccent : QColor(255, 255, 255, isHover ? 45 : 25));
 			p.drawRoundedRect(r, 4, 4);
 			p.setPen(Qt::white);
@@ -398,7 +400,8 @@ public:
 			auto *row = new QHBoxLayout();
 			row->addWidget(new QLabel(T("Snap.Dock"), this));
 			combo = new QComboBox(this);
-			QList<QDockWidget *> docks = window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+			QList<QDockWidget *> docks =
+				window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
 			docks.erase(std::remove_if(docks.begin(), docks.end(),
 						   [](QDockWidget *d) { return d->windowTitle().isEmpty(); }),
 				    docks.end());
@@ -426,7 +429,9 @@ public:
 		tiles->setSpacing(8);
 		for (const Template &t : Templates()) {
 			auto *tile = new SnapTile(t.preview, t.zones, this);
-			tile->onHover = [this](const QString &text) { hint->setText(text.isEmpty() ? T("Snap.Hint") : text); };
+			tile->onHover = [this](const QString &text) {
+				hint->setText(text.isEmpty() ? T("Snap.Hint") : text);
+			};
 			tile->onClick = [this](const TileZone &zone) {
 				QDockWidget *target = Target();
 				if (!target) {
@@ -681,14 +686,13 @@ void DockSnap::ShowPopup(QDockWidget *dock, const QPoint &globalPos)
 
 /* Put the dock into its area at position index (along orient), behind
  * index-1; docks that were there move after it, tabs stay together */
-static void InsertAt(QMainWindow *window, QDockWidget *dock, Qt::DockWidgetArea area, Qt::Orientation orient,
-		     int index)
+static void InsertAt(QMainWindow *window, QDockWidget *dock, Qt::DockWidgetArea area, Qt::Orientation orient, int index)
 {
 	const QList<Group> groups = Groups(window, area, dock, orient);
 	/* Keep the width (left/right) or height (top/bottom) of the area */
 	const bool sideArea = area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea;
-	const int extent = groups.isEmpty() ? 0
-					    : (sideArea ? groups.first().geometry.width() : groups.first().geometry.height());
+	const int extent =
+		groups.isEmpty() ? 0 : (sideArea ? groups.first().geometry.width() : groups.first().geometry.height());
 	window->addDockWidget(area, dock, orient);
 	dock->show();
 	if (index < 0 || index >= groups.size()) {
@@ -802,9 +806,8 @@ static void PlaceNative(QWidget *window, HMONITOR monitor, const QRectF &rel)
 
 	const LONG left = visible.left - outer.left, top = visible.top - outer.top;
 	const LONG right = outer.right - visible.right, bottom = outer.bottom - visible.bottom;
-	SetWindowPos(hwnd, nullptr, target.left - left, target.top - top,
-		     (target.right - target.left) + left + right, (target.bottom - target.top) + top + bottom,
-		     SWP_NOZORDER | SWP_NOACTIVATE);
+	SetWindowPos(hwnd, nullptr, target.left - left, target.top - top, (target.right - target.left) + left + right,
+		     (target.bottom - target.top) + top + bottom, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 #endif
 

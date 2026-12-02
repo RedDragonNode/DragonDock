@@ -224,12 +224,15 @@ private:
 /* A dock in the list: drag it into a field */
 class DockChip : public QLabel {
 public:
-	DockChip(const QString &dockName, const QString &title, QWidget *parent) : QLabel(title, parent), dockName(dockName)
+	DockChip(const QString &dockName, const QString &title, QWidget *parent)
+		: QLabel(title, parent),
+		  dockName(dockName)
 	{
 		setCursor(Qt::OpenHandCursor);
-		setStyleSheet(QStringLiteral("QLabel { padding: 8px 14px; border-radius: 6px;"
-					     " border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.06); }"
-					     "QLabel:hover { border-color: #D92E45; background: rgba(217,46,69,0.18); }"));
+		setStyleSheet(QStringLiteral(
+			"QLabel { padding: 8px 14px; border-radius: 6px;"
+			" border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.06); }"
+			"QLabel:hover { border-color: #D92E45; background: rgba(217,46,69,0.18); }"));
 	}
 
 protected:
@@ -343,7 +346,8 @@ protected:
 			const bool hot = i == dropField || (i == hoverField && !name.isEmpty());
 			p.setPen(QPen(hot ? kAccent : QColor(255, 255, 255, 90), hot ? 3 : 1.5,
 				      name.isEmpty() ? Qt::DashLine : Qt::SolidLine));
-			p.setBrush(name.isEmpty() ? QColor(255, 255, 255, i == dropField ? 30 : 10) : QColor(217, 46, 69, 70));
+			p.setBrush(name.isEmpty() ? QColor(255, 255, 255, i == dropField ? 30 : 10)
+						  : QColor(217, 46, 69, 70));
 			p.drawRoundedRect(r, 8, 8);
 			QFont f = font();
 			if (name.isEmpty()) {
@@ -535,7 +539,8 @@ protected:
 		QFont small = font();
 		for (const QRectF &c : FreeCells()) {
 			const QRectF r = ToWidget(c).adjusted(3, 3, -3, -3);
-			p.setPen(QPen(QColor(255, 255, 255, hoverFree && r.contains(hoverPos) ? 160 : 70), 1.5, Qt::DashLine));
+			p.setPen(QPen(QColor(255, 255, 255, hoverFree && r.contains(hoverPos) ? 160 : 70), 1.5,
+				      Qt::DashLine));
 			p.setBrush(hoverFree && r.contains(hoverPos) ? QColor(255, 255, 255, 25) : Qt::transparent);
 			p.drawRect(r);
 			p.setFont(small);
@@ -612,15 +617,16 @@ protected:
 		int field = -1;
 		const int side = EdgeAt(pos, field);
 		const QPointF rel = ToRel(pos);
-		const bool free = side < 0 && rel.x() >= 0 && rel.x() <= 1 && rel.y() >= 0 && rel.y() <= 1 && !Covered(rel);
+		const bool free = side < 0 && rel.x() >= 0 && rel.x() <= 1 && rel.y() >= 0 && rel.y() <= 1 &&
+				  !Covered(rel);
 		if (free != hoverFree || free) {
 			hoverFree = free;
 			hoverPos = pos;
 			update();
 		}
 		setCursor(side == 0 || side == 1 ? Qt::SplitHCursor
-			  : side >= 2		 ? Qt::SplitVCursor
-			  : free		 ? Qt::PointingHandCursor
+			  : side >= 2            ? Qt::SplitVCursor
+			  : free                 ? Qt::PointingHandCursor
 						 : Qt::ArrowCursor);
 	}
 
@@ -670,7 +676,8 @@ private:
 	{
 		QList<double> lines{0.0, 1.0};
 		for (const QRectF &f : fields)
-			for (double v : vertical ? QList<double>{f.left(), f.right()} : QList<double>{f.top(), f.bottom()})
+			for (double v :
+			     vertical ? QList<double>{f.left(), f.right()} : QList<double>{f.top(), f.bottom()})
 				if (std::none_of(lines.begin(), lines.end(), [v](double e) { return Same(e, v); }))
 					lines << v;
 		std::sort(lines.begin(), lines.end());
@@ -721,8 +728,10 @@ private:
 			const QRectF r = ToWidget(fields[i]);
 			const bool inY = pos.y() >= r.top() - 2 && pos.y() <= r.bottom() + 2;
 			const bool inX = pos.x() >= r.left() - 2 && pos.x() <= r.right() + 2;
-			const double d[4] = {inY ? std::abs(pos.x() - r.left()) : 1e9, inY ? std::abs(pos.x() - r.right()) : 1e9,
-					     inX ? std::abs(pos.y() - r.top()) : 1e9, inX ? std::abs(pos.y() - r.bottom()) : 1e9};
+			const double d[4] = {inY ? std::abs(pos.x() - r.left()) : 1e9,
+					     inY ? std::abs(pos.x() - r.right()) : 1e9,
+					     inX ? std::abs(pos.y() - r.top()) : 1e9,
+					     inX ? std::abs(pos.y() - r.bottom()) : 1e9};
 			for (int k = 0; k < 4; k++)
 				if (d[k] < best) {
 					best = d[k];
@@ -763,8 +772,10 @@ private:
 						continue;
 					for (const auto &g : group) {
 						const QRectF a = fields[i], b = fields[g.first];
-						const bool touch = dragVertical ? a.top() <= b.bottom() + 1e-4 && b.top() <= a.bottom() + 1e-4
-										: a.left() <= b.right() + 1e-4 && b.left() <= a.right() + 1e-4;
+						const bool touch = dragVertical ? a.top() <= b.bottom() + 1e-4 &&
+											  b.top() <= a.bottom() + 1e-4
+										: a.left() <= b.right() + 1e-4 &&
+											  b.left() <= a.right() + 1e-4;
 						if (touch) {
 							group << qMakePair(i, s);
 							grew = true;
@@ -789,7 +800,8 @@ private:
 		for (const auto &g : group) {
 			const QRectF f = fields[g.first];
 			const bool nearSide = g.second == 0 || g.second == 2;
-			const double farEdge = dragVertical ? (nearSide ? f.right() : f.left()) : (nearSide ? f.bottom() : f.top());
+			const double farEdge = dragVertical ? (nearSide ? f.right() : f.left())
+							    : (nearSide ? f.bottom() : f.top());
 			/* At least 5 % of the monitor per field */
 			if (nearSide)
 				hi = std::min(hi, farEdge - 0.05);
@@ -1081,8 +1093,8 @@ private:
 		monitorCol->setContentsMargins(0, 0, 0, 0);
 		monitorCol->addWidget(SectionTitle(T("DockEditor.Monitor"), monitorBlock), 0, Qt::AlignRight);
 		QScreen *obsScreen = main ? main->screen() : nullptr;
-		QWidget *map = CreateDockSnapMonitorMap(obsScreen, obsScreen, [this](QScreen *s) { SelectScreen(s); },
-							monitorBlock);
+		QWidget *map = CreateDockSnapMonitorMap(
+			obsScreen, obsScreen, [this](QScreen *s) { SelectScreen(s); }, monitorBlock);
 		map->setFixedSize(360, 130);
 		monitorCol->addWidget(map, 0, Qt::AlignRight);
 		head->monitorBlock = monitorBlock;
@@ -1108,9 +1120,15 @@ private:
 		QWidget *builtinFrame = nullptr;
 		row->addWidget(column(T("DockEditor.Pattern"), false, patternBox, builtinFrame));
 		view = new FieldsView(page);
-		view->titleOf = [this](const QString &name) { return TitleOf(name); };
-		view->onDrop = [this](int field, const QString &dock) { Assign(field, dock); };
-		view->onClear = [this](int field) { Clear(field); };
+		view->titleOf = [this](const QString &name) {
+			return TitleOf(name);
+		};
+		view->onDrop = [this](int field, const QString &dock) {
+			Assign(field, dock);
+		};
+		view->onClear = [this](int field) {
+			Clear(field);
+		};
 		row->addWidget(view, 1);
 		row->addWidget(column(T("DockEditor.OwnPatterns"), true, customPatternBox, customFrame));
 		outer->addLayout(row, 1);
@@ -1232,9 +1250,10 @@ private:
 			const QJsonObject o = it.value().toObject();
 			MonitorSetup m;
 			const QString custom = o.value(QStringLiteral("custom")).toString();
-			m.key = custom.isEmpty() ? QString::number(std::clamp(o.value(QStringLiteral("pattern")).toInt(1), 0,
-									      DockPatternCount() - 1))
-						 : custom;
+			m.key = custom.isEmpty()
+					? QString::number(std::clamp(o.value(QStringLiteral("pattern")).toInt(1), 0,
+								     DockPatternCount() - 1))
+					: custom;
 			for (const QJsonValue &v : o.value(QStringLiteral("fields")).toArray())
 				m.fields << v.toString();
 			Fit(m);
@@ -1439,9 +1458,15 @@ private:
 			splitCanvas->selected = 0;
 			SplitChanged();
 		});
-		splitCanvas->onBeforeChange = [this]() { RememberSplit(); };
-		splitCanvas->onChanged = [this]() { SplitChanged(); };
-		splitCanvas->onSelected = [this]() { UpdateSplitButtons(); };
+		splitCanvas->onBeforeChange = [this]() {
+			RememberSplit();
+		};
+		splitCanvas->onChanged = [this]() {
+			SplitChanged();
+		};
+		splitCanvas->onSelected = [this]() {
+			UpdateSplitButtons();
+		};
 
 		RefillSplitList();
 		return page;
@@ -1565,10 +1590,10 @@ private:
 	void NewSplit()
 	{
 		bool ok = false;
-		const QString name =
-			QInputDialog::getText(this, T("DockEditor.SplitNew"), T("DockEditor.SplitName"), QLineEdit::Normal,
-					      T("DockEditor.SplitDefault").arg(customs.size() + 1), &ok)
-				.trimmed();
+		const QString name = QInputDialog::getText(this, T("DockEditor.SplitNew"), T("DockEditor.SplitName"),
+							   QLineEdit::Normal,
+							   T("DockEditor.SplitDefault").arg(customs.size() + 1), &ok)
+					     .trimmed();
 		if (!ok || name.isEmpty())
 			return;
 		CustomDockPattern p;
@@ -1605,7 +1630,7 @@ private:
 		if (splitRow < 0)
 			return;
 		if (!AskYesNo(this, T("DockEditor.SplitDelete"),
-					  T("DockEditor.SplitDeleteText").arg(customs[splitRow].name)))
+			      T("DockEditor.SplitDeleteText").arg(customs[splitRow].name)))
 			return;
 		const QString id = customs[splitRow].id;
 		customs.removeAt(splitRow);

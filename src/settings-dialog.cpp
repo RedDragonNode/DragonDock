@@ -300,7 +300,8 @@ QWidget *SettingsDialog::CreateLayoutsPage()
 	layoutIcon = new QComboBox(page);
 	layoutIcon->setIconSize(QSize(20, 20));
 	for (const QString &id : LayoutIconIds())
-		layoutIcon->addItem(LayoutIcon(id), T(QStringLiteral("Layouts.Icon.%1").arg(id).toUtf8().constData()), id);
+		layoutIcon->addItem(LayoutIcon(id), T(QStringLiteral("Layouts.Icon.%1").arg(id).toUtf8().constData()),
+				    id);
 	iconRow->addWidget(layoutIcon);
 	iconRow->addStretch(1);
 	layout->addLayout(iconRow);
@@ -320,7 +321,9 @@ QWidget *SettingsDialog::CreateLayoutsPage()
 	layout->addLayout(barRow);
 
 	LayoutManager *manager = LayoutManager::Instance();
-	auto index = [this]() { return layoutList->currentRow(); };
+	auto index = [this]() {
+		return layoutList->currentRow();
+	};
 
 	connect(add, &QPushButton::clicked, this, [this, manager]() {
 		bool ok = false;
@@ -329,7 +332,8 @@ QWidget *SettingsDialog::CreateLayoutsPage()
 		if (ok && !name.trimmed().isEmpty() && !manager->Add(name))
 			QMessageBox::warning(this, T("Layouts.SaveCurrent"), T("Layouts.NameExists"));
 	});
-	connect(layoutApply, &QPushButton::clicked, this, [this, manager, index]() { manager->RequestApply(index(), this); });
+	connect(layoutApply, &QPushButton::clicked, this,
+		[this, manager, index]() { manager->RequestApply(index(), this); });
 	connect(layoutList, &QListWidget::itemDoubleClicked, this,
 		[this, manager, index]() { manager->RequestApply(index(), this); });
 	connect(layoutOverwrite, &QPushButton::clicked, this, [this, manager, index]() {
@@ -366,9 +370,8 @@ QWidget *SettingsDialog::CreateLayoutsPage()
 		manager->Move(i, 1);
 		layoutList->setCurrentRow(i + 1);
 	});
-	connect(editor, &QPushButton::clicked, this, []() {
-		OpenDockLayoutEditor(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
-	});
+	connect(editor, &QPushButton::clicked, this,
+		[]() { OpenDockLayoutEditor(static_cast<QMainWindow *>(obs_frontend_get_main_window())); });
 	connect(layoutList, &QListWidget::currentRowChanged, this, &SettingsDialog::UpdateLayoutButtons);
 	connect(layoutList, &QListWidget::itemChanged, this, [this, manager](QListWidgetItem *item) {
 		manager->SetShowInBar(layoutList->row(item), item->checkState() == Qt::Checked);
@@ -444,6 +447,7 @@ void SettingsDialog::UpdateLayoutButtons()
 	layoutIcon->setToolTip(builtin ? T("Layouts.BuiltinTip") : QString());
 	layoutIcon->blockSignals(true);
 	if (has)
-		layoutIcon->setCurrentIndex(std::max(0, layoutIcon->findData(LayoutManager::Instance()->Layouts()[i].icon)));
+		layoutIcon->setCurrentIndex(
+			std::max(0, layoutIcon->findData(LayoutManager::Instance()->Layouts()[i].icon)));
 	layoutIcon->blockSignals(false);
 }

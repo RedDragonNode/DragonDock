@@ -106,7 +106,7 @@ void ScenesDock::Refresh()
 
 	/* In studio mode the preview scene is the one being edited */
 	obs_source_t *current = obs_frontend_preview_program_mode_active() ? obs_frontend_get_current_preview_scene()
-									    : obs_frontend_get_current_scene();
+									   : obs_frontend_get_current_scene();
 	const QString currentUuid = current ? QString::fromUtf8(obs_source_get_uuid(current)) : QString();
 	obs_source_release(current);
 
@@ -169,9 +169,9 @@ void ScenesDock::RenameScene(const QString &uuid)
 		return;
 	const QString oldName = QString::fromUtf8(obs_source_get_name(scene));
 	bool ok = false;
-	const QString name = QInputDialog::getText(this, T("Canvas.Rename"), T("Canvas.SceneName"), QLineEdit::Normal,
-						   oldName, &ok)
-				     .trimmed();
+	const QString name =
+		QInputDialog::getText(this, T("Canvas.Rename"), T("Canvas.SceneName"), QLineEdit::Normal, oldName, &ok)
+			.trimmed();
 	if (ok && !name.isEmpty() && name != oldName) {
 		if (NameTaken(name))
 			QMessageBox::warning(this, T("Canvas.Rename"), T("Canvas.NameExists"));

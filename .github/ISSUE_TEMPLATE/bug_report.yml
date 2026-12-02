@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in DragonDock does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time! English or German are both fine. / Gern auch auf Deutsch.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Tools → DragonDock Settings
+        2. ...
+  - type: input
+    id: dragondock-version
+    attributes:
+      label: DragonDock version
+      description: Shown at the bottom of Tools → DragonDock Settings.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: obs-version
+    attributes:
+      label: OBS Studio version
+      placeholder: "33.0.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is OBS installed?
+      options:
+        - Normal install
+        - Portable
+    validations:
+      required: true
+  - type: input
+    id: others
+    attributes:
+      label: Other Dragon plugins installed
+      description: For example DragonCast or DragonNest, with their versions.
+  - type: input
+    id: log
+    attributes:
+      label: OBS log
+      description: In OBS, Help → Log Files → Upload Current Log File, then paste the link here.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else

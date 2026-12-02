@@ -180,7 +180,8 @@ void SceneTree::SetScenes(const QList<SceneEntry> &list, const QString &currentU
 {
 	bool same = list.size() == scenes.size();
 	for (int i = 0; same && i < list.size(); i++)
-		same = list[i].uuid == scenes[i].uuid && list[i].name == scenes[i].name && list[i].note == scenes[i].note;
+		same = list[i].uuid == scenes[i].uuid && list[i].name == scenes[i].name &&
+		       list[i].note == scenes[i].note;
 	current = currentUuid;
 
 	if (same && topLevelItemCount() > 0 && pendingFolders.isEmpty()) {
@@ -208,8 +209,7 @@ void SceneTree::SetScenes(const QList<SceneEntry> &list, const QString &currentU
 QString SceneTree::SelectedSceneUuid() const
 {
 	QTreeWidgetItem *item = currentItem();
-	return item && item->data(0, KindRole).toString() == KindScene ? item->data(0, UuidRole).toString()
-									: QString();
+	return item && item->data(0, KindRole).toString() == KindScene ? item->data(0, UuidRole).toString() : QString();
 }
 
 void SceneTree::Rebuild()
@@ -227,7 +227,8 @@ void SceneTree::Rebuild()
 	auto display = [&](QTreeWidgetItem *item, const QString &uuid) {
 		const QString note = notes.value(uuid);
 		if (!note.isEmpty())
-			item->setText(0, names.value(uuid) + QStringLiteral("   ") + QChar(0x21C4) + QStringLiteral(" ") + note);
+			item->setText(0, names.value(uuid) + QStringLiteral("   ") + QChar(0x21C4) +
+						 QStringLiteral(" ") + note);
 	};
 	QSet<QString> placed;
 	bool newlyPlaced = false;
@@ -235,7 +236,7 @@ void SceneTree::Rebuild()
 	QList<QTreeWidgetItem *> expand;
 
 	std::function<void(const QJsonArray &, QTreeWidgetItem *)> build = [&](const QJsonArray &items,
-									     QTreeWidgetItem *parent) {
+									       QTreeWidgetItem *parent) {
 		for (const QJsonValue &value : items) {
 			const QJsonObject obj = value.toObject();
 			QTreeWidgetItem *item = nullptr;
@@ -303,7 +304,8 @@ void SceneTree::Rebuild()
 QString SceneTree::ColorOf(const QString &sceneUuid) const
 {
 	for (QTreeWidgetItemIterator it(const_cast<SceneTree *>(this)); *it; ++it) {
-		if ((*it)->data(0, KindRole).toString() != KindScene || (*it)->data(0, UuidRole).toString() != sceneUuid)
+		if ((*it)->data(0, KindRole).toString() != KindScene ||
+		    (*it)->data(0, UuidRole).toString() != sceneUuid)
 			continue;
 		for (QTreeWidgetItem *item = *it; item; item = item->parent()) {
 			const QString color = item->data(0, ColorRole).toString();
@@ -474,8 +476,8 @@ void SceneTree::FillColorMenu(QMenu *menu)
 		if (!target)
 			return;
 		const QColor start(target->data(0, ColorRole).toString());
-		const QColor color =
-			QColorDialog::getColor(start.isValid() ? start : QColor(0xD9, 0x2E, 0x45), this, T("SceneTree.Color"));
+		const QColor color = QColorDialog::getColor(start.isValid() ? start : QColor(0xD9, 0x2E, 0x45), this,
+							    T("SceneTree.Color"));
 		if (color.isValid())
 			SetColor(target, color.name());
 	});
@@ -502,7 +504,7 @@ void SceneTree::ShowMenu(const QPoint &pos)
 		menu.addSeparator();
 		menu.addAction(PluginIcon("icons/remove.svg"),
 			       item->data(0, KindRole).toString() == KindFolder ? T("SceneTree.RemoveFolder")
-										 : T("Canvas.RemoveScene"),
+										: T("Canvas.RemoveScene"),
 			       this, &SceneTree::RemoveSelected);
 	}
 	menu.exec(viewport()->mapToGlobal(pos));
@@ -556,7 +558,8 @@ void SceneTree::AssignToFolder(const QString &sceneUuid, const QString &folderId
 	/* Scene already in the tree: move it now */
 	QTreeWidgetItemIterator it(this);
 	while (*it) {
-		if ((*it)->data(0, KindRole).toString() == KindScene && (*it)->data(0, UuidRole).toString() == sceneUuid) {
+		if ((*it)->data(0, KindRole).toString() == KindScene &&
+		    (*it)->data(0, UuidRole).toString() == sceneUuid) {
 			QTreeWidgetItem *item = *it;
 			updating = true;
 			QTreeWidgetItem *parent = item->parent();

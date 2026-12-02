@@ -101,8 +101,7 @@ static void MigrateFromDragonCast()
 	obs_data_array_t *array = obs_data_get_array(root, "layouts");
 	for (size_t i = 0; i < obs_data_array_count(array); i++) {
 		obs_data_t *item = obs_data_array_item(array, i);
-		const QByteArray state =
-			RenameMoved(QByteArray::fromBase64(obs_data_get_string(item, "state")), true);
+		const QByteArray state = RenameMoved(QByteArray::fromBase64(obs_data_get_string(item, "state")), true);
 		obs_data_set_string(item, "state", state.toBase64().constData());
 		const QByteArray arrangement = RenameMoved(QByteArray(obs_data_get_string(item, "arrangement")), false);
 		obs_data_set_string(item, "arrangement", arrangement.constData());
@@ -124,10 +123,9 @@ static void MigrateFromDragonCast()
 
 QStringList LayoutIconIds()
 {
-	return {QStringLiteral("default"), QStringLiteral("live"),   QStringLiteral("build"),
-		QStringLiteral("chat"),    QStringLiteral("game"),   QStringLiteral("camera"),
-		QStringLiteral("music"),   QStringLiteral("star"),   QStringLiteral("moon"),
-		QStringLiteral("canvas")};
+	return {QStringLiteral("default"), QStringLiteral("live"),   QStringLiteral("build"), QStringLiteral("chat"),
+		QStringLiteral("game"),    QStringLiteral("camera"), QStringLiteral("music"), QStringLiteral("star"),
+		QStringLiteral("moon"),    QStringLiteral("canvas")};
 }
 
 QIcon LayoutIcon(const QString &id)
@@ -175,8 +173,8 @@ void LayoutManager::Load()
 	obs_data_set_default_bool(root, "favorites_visible", true);
 	favoritesVisible = obs_data_get_bool(root, "favorites_visible");
 	favoritesPlaced = obs_data_get_bool(root, "favorites_placed");
-	obs_data_set_default_int(root, "bar_area", obs_data_get_bool(root, "bar_bottom") ? Qt::BottomToolBarArea
-												 : Qt::TopToolBarArea);
+	obs_data_set_default_int(root, "bar_area",
+				 obs_data_get_bool(root, "bar_bottom") ? Qt::BottomToolBarArea : Qt::TopToolBarArea);
 	switch ((int)obs_data_get_int(root, "bar_area")) {
 	case Qt::BottomToolBarArea:
 		barArea = Qt::BottomToolBarArea;
@@ -496,7 +494,9 @@ QString LayoutManager::Fingerprint() const
 		const QRect g = dock->geometry();
 		parts << QStringLiteral("%1:%2:%3:%4,%5,%6x%7")
 				 .arg(dock->objectName())
-				 .arg(dock->isFloating() ? QStringLiteral("float") : QString::number(window->dockWidgetArea(const_cast<QDockWidget *>(dock))))
+				 .arg(dock->isFloating() ? QStringLiteral("float")
+							 : QString::number(window->dockWidgetArea(
+								   const_cast<QDockWidget *>(dock))))
 				 .arg(dock->isFloating() ? 1 : 0)
 				 .arg(g.x())
 				 .arg(g.y())
@@ -619,13 +619,14 @@ bool LayoutManager::RequestApply(int index, QWidget *parent)
 		box.setInformativeText(index == current ? T("Layouts.UnsavedInfoSame").arg(name)
 							: T("Layouts.UnsavedInfo").arg(name, layouts[index].name));
 		/* Larger text than a normal OBS message */
-		box.setStyleSheet(QStringLiteral("QLabel { font-size: 13pt; }"
-						 "QPushButton { font-size: 12pt; padding: 6px 18px; min-width: 90px; }"));
+		box.setStyleSheet(
+			QStringLiteral("QLabel { font-size: 13pt; }"
+				       "QPushButton { font-size: 12pt; padding: 6px 18px; min-width: 90px; }"));
 		QPushButton *save = box.addButton(T("Layouts.UnsavedSave"), QMessageBox::AcceptRole);
 		/* Only tried something out: switch without keeping the changes */
-		QPushButton *discard = box.addButton(index == current ? T("Layouts.UnsavedDiscardSame")
-								      : T("Layouts.UnsavedDiscard"),
-						     QMessageBox::DestructiveRole);
+		QPushButton *discard =
+			box.addButton(index == current ? T("Layouts.UnsavedDiscardSame") : T("Layouts.UnsavedDiscard"),
+				      QMessageBox::DestructiveRole);
 		QPushButton *back = box.addButton(T("Layouts.UnsavedBack"), QMessageBox::RejectRole);
 		/* The larger font of the style sheet is not in the size hint yet:
 		 * make every button wide enough for its text */
@@ -736,15 +737,16 @@ LayoutBar::LayoutBar(QWidget *parent) : QToolBar(parent)
 	};
 	/* Own grip (the dots) and button sizes, independent of the OBS theme.
 	 * The air around the buttons comes from the layout in Rebuild(). */
-	setStyleSheet(QStringLiteral("QToolBar#dragondockLayoutBar { padding: 0px; spacing: 0px; }"
-				     "QToolBar#dragondockLayoutBar::handle:horizontal { image: url(%1); width: 14px;"
-				     " margin-left: 4px; }"
-				     "QToolBar#dragondockLayoutBar::handle:vertical { image: url(%2); height: 14px;"
-				     " margin-top: 4px; }"
-				     "QToolBar#dragondockLayoutBar QToolButton { margin: 0px; padding: 6px 14px 6px 10px;"
-				     " min-height: 24px; }"
-				     "QToolBar#dragondockLayoutBar QToolButton[iconOnly=\"true\"] { padding: 6px; }")
-			      .arg(path("icons/grip.svg"), path("icons/grip-vertical.svg")));
+	setStyleSheet(
+		QStringLiteral("QToolBar#dragondockLayoutBar { padding: 0px; spacing: 0px; }"
+			       "QToolBar#dragondockLayoutBar::handle:horizontal { image: url(%1); width: 14px;"
+			       " margin-left: 4px; }"
+			       "QToolBar#dragondockLayoutBar::handle:vertical { image: url(%2); height: 14px;"
+			       " margin-top: 4px; }"
+			       "QToolBar#dragondockLayoutBar QToolButton { margin: 0px; padding: 6px 14px 6px 10px;"
+			       " min-height: 24px; }"
+			       "QToolBar#dragondockLayoutBar QToolButton[iconOnly=\"true\"] { padding: 6px; }")
+			.arg(path("icons/grip.svg"), path("icons/grip-vertical.svg")));
 
 	/* Remember where the user dragged the bar, and lay the buttons out anew */
 	connect(this, &QToolBar::orientationChanged, this, [this]() {
@@ -832,14 +834,12 @@ void LayoutBar::Rebuild()
 	});
 	/* Right-click: the full-screen dock layout editor */
 	snap->setContextMenuPolicy(Qt::CustomContextMenu);
-	connect(snap, &QToolButton::customContextMenuRequested, this, [snap]() {
-		OpenDockLayoutEditor(qobject_cast<QMainWindow *>(snap->window()));
-	});
+	connect(snap, &QToolButton::customContextMenuRequested, this,
+		[snap]() { OpenDockLayoutEditor(qobject_cast<QMainWindow *>(snap->window())); });
 
 	QToolButton *settings = makeButton(PluginIcon("icons/layout-settings.svg"), QString());
 	settings->setToolTip(T("Layouts.Manage"));
-	connect(settings, &QToolButton::clicked, this,
-		[]() { emit LayoutManager::Instance()->SettingsRequested(); });
+	connect(settings, &QToolButton::clicked, this, []() { emit LayoutManager::Instance() -> SettingsRequested(); });
 
 	addWidget(box);
 }

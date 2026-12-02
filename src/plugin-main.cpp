@@ -283,11 +283,13 @@ void obs_module_post_load(void)
 		/* Shown and hidden by DragonDock: no change of the user's layout */
 		Integration::SetDock(QString::fromLatin1(FavoritesDockId), {QStringLiteral("dragondock"), true, false});
 		if (scenesDock) {
-			favoritesDock->SetColorLookup(
-				[](const QString &uuid) { return scenesDock ? scenesDock->Tree()->ColorOf(uuid) : QString(); });
+			favoritesDock->SetColorLookup([](const QString &uuid) {
+				return scenesDock ? scenesDock->Tree()->ColorOf(uuid) : QString();
+			});
 			SceneTree *tree = scenesDock->Tree();
 			/* Colours or folders changed: buttons follow */
-			QObject::connect(tree, &SceneTree::ModelChanged, favoritesDock.data(), []() { RefreshFavorites(); });
+			QObject::connect(tree, &SceneTree::ModelChanged, favoritesDock.data(),
+					 []() { RefreshFavorites(); });
 			AddFavoritesMenu(tree);
 		}
 		QObject::connect(favoritesDock.data(), &FavoritesDock::FavoritesChanged, favoritesDock.data(),
@@ -318,11 +320,13 @@ void obs_module_post_load(void)
 
 	/* Other plugins (DragonCast) through the interface */
 	IntegrationHub *hub = IntegrationHub::Instance();
-	QObject::connect(hub, &IntegrationHub::CanvasCreated, mainWindow, [mainWindow](const QString &uuid, const QString &name) {
-		/* A layout for the new canvas, once its dock is in place */
-		QTimer::singleShot(600, mainWindow,
-				   [uuid, name]() { LayoutManager::Instance()->AddCanvasLayout(uuid, name); });
-	});
+	QObject::connect(hub, &IntegrationHub::CanvasCreated, mainWindow,
+			 [mainWindow](const QString &uuid, const QString &name) {
+				 /* A layout for the new canvas, once its dock is in place */
+				 QTimer::singleShot(600, mainWindow, [uuid, name]() {
+					 LayoutManager::Instance()->AddCanvasLayout(uuid, name);
+				 });
+			 });
 	QObject::connect(hub, &IntegrationHub::CanvasesChanged, mainWindow,
 			 []() { LayoutManager::Instance()->SyncCanvasLayouts(); });
 	QObject::connect(hub, &IntegrationHub::CanvasRemoved, mainWindow,

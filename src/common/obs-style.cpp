@@ -139,7 +139,8 @@ SourceRowMetrics SourceRow()
 	}
 	if (false)
 		obs_log(LOG_INFO, "source row metrics: list=%d rows=%d height=%d font=%.1f icon=%d", list ? 1 : 0,
-		list && list->model() ? list->model()->rowCount() : -1, m.height, m.font.pointSizeF(), m.iconSize);
+			list && list->model() ? list->model()->rowCount() : -1, m.height, m.font.pointSizeF(),
+			m.iconSize);
 	if (m.height <= 0) {
 		if (cached.height > 0)
 			return cached;

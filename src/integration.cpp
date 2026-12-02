@@ -83,7 +83,7 @@ void UnregisterDock(void *, calldata_t *cd)
 		if (!docks.remove(id))
 			return;
 	}
-	OnMainThread([]() { emit IntegrationHub::Instance()->DocksChanged(); });
+	OnMainThread([]() { emit IntegrationHub::Instance() -> DocksChanged(); });
 }
 
 void SetCanvases(void *, calldata_t *cd)
@@ -100,7 +100,7 @@ void SetCanvases(void *, calldata_t *cd)
 		QMutexLocker lock(&mutex);
 		canvasNames = names;
 	}
-	OnMainThread([]() { emit IntegrationHub::Instance()->CanvasesChanged(); });
+	OnMainThread([]() { emit IntegrationHub::Instance() -> CanvasesChanged(); });
 }
 
 void CanvasCreated(void *, calldata_t *cd)
@@ -113,7 +113,7 @@ void CanvasCreated(void *, calldata_t *cd)
 		QMutexLocker lock(&mutex);
 		canvasNames.insert(uuid, name);
 	}
-	OnMainThread([uuid, name]() { emit IntegrationHub::Instance()->CanvasCreated(uuid, name); });
+	OnMainThread([uuid, name]() { emit IntegrationHub::Instance() -> CanvasCreated(uuid, name); });
 }
 
 void CanvasRemoved(void *, calldata_t *cd)
@@ -125,13 +125,13 @@ void CanvasRemoved(void *, calldata_t *cd)
 		QMutexLocker lock(&mutex);
 		canvasNames.remove(uuid);
 	}
-	OnMainThread([uuid]() { emit IntegrationHub::Instance()->CanvasRemoved(uuid); });
+	OnMainThread([uuid]() { emit IntegrationHub::Instance() -> CanvasRemoved(uuid); });
 }
 
 void OpenSettings(void *, calldata_t *cd)
 {
 	const QString page = String(cd, "page");
-	OnMainThread([page]() { emit IntegrationHub::Instance()->SettingsRequested(page); });
+	OnMainThread([page]() { emit IntegrationHub::Instance() -> SettingsRequested(page); });
 }
 
 void GetActiveLayout(void *, calldata_t *cd)
@@ -158,16 +158,14 @@ void Register()
 
 	proc_handler_t *ph = obs_get_proc_handler();
 	proc_handler_add(ph, "void dragondock_get_api(out int version, out bool active)", GetApi, nullptr);
-	proc_handler_add(ph, "void dragondock_register_dock(in string id, in string options)", RegisterDock,
-			 nullptr);
+	proc_handler_add(ph, "void dragondock_register_dock(in string id, in string options)", RegisterDock, nullptr);
 	proc_handler_add(ph, "void dragondock_unregister_dock(in string id)", UnregisterDock, nullptr);
 	proc_handler_add(ph, "void dragondock_set_canvases(in string canvases)", SetCanvases, nullptr);
-	proc_handler_add(ph, "void dragondock_canvas_created(in string uuid, in string name)", CanvasCreated,
-			 nullptr);
+	proc_handler_add(ph, "void dragondock_canvas_created(in string uuid, in string name)", CanvasCreated, nullptr);
 	proc_handler_add(ph, "void dragondock_canvas_removed(in string uuid)", CanvasRemoved, nullptr);
 	proc_handler_add(ph, "void dragondock_open_settings(in string page)", OpenSettings, nullptr);
-	proc_handler_add(ph, "void dragondock_get_active_layout(out string name, out string builtin)",
-			 GetActiveLayout, nullptr);
+	proc_handler_add(ph, "void dragondock_get_active_layout(out string name, out string builtin)", GetActiveLayout,
+			 nullptr);
 
 	signal_handler_add(obs_get_signal_handler(), "void dragondock_layout_applied(string name, string builtin)");
 }
@@ -186,7 +184,7 @@ void Detect()
 	}
 	obs_log(LOG_INFO, "interface version %d; DragonCast %s%s", ApiVersion,
 		dragonCastLoaded ? "loaded" : "not loaded",
-		!dragonCastLoaded ? ""
+		!dragonCastLoaded      ? ""
 		: dragonCastClient > 0 ? " (uses DragonDock for its docks)"
 				       : " with its own docks: DragonDock stays inactive");
 }
@@ -220,7 +218,7 @@ void SetDock(const QString &objectName, const DockInfo &info)
 		QMutexLocker lock(&mutex);
 		docks.insert(objectName, info);
 	}
-	OnMainThread([]() { emit IntegrationHub::Instance()->DocksChanged(); });
+	OnMainThread([]() { emit IntegrationHub::Instance() -> DocksChanged(); });
 }
 
 QString CanvasName(const QString &uuid)
