@@ -13,7 +13,7 @@
 
 *Deutsch weiter unten.*
 
-![The layout bar](media/screenshots/layout-bar.png)
+![OBS with DragonDock: the layout bar on top, the DragonDock Scenes dock with folders and colours on the left](media/screenshots/overview.png)
 
 ## What it does
 
@@ -26,7 +26,30 @@
 - **RedDragon theme.** An OBS theme in colours of your choice (Tools → DragonDock Settings → Design).
 - German and English, following the OBS language.
 
-<img src="media/screenshots/scenes-dock.png" alt="The DragonDock Scenes dock" width="244">
+## Screenshots
+
+**The layout bar.** One click switches the whole arrangement of docks.
+
+![The layout bar with Live, Build and two own layouts](media/screenshots/layout-bar.png)
+
+**Live layout with the favourites dock.** Large buttons for the scenes you need while streaming.
+
+![The Live layout with the DragonDock Favourites dock on the right](media/screenshots/live-favourites.png)
+
+**Snap layouts.** Right-click a dock's title and click a field, in the OBS window or on any monitor.
+
+![The snap menu for the Audio Mixer dock](media/screenshots/snap-menu.png)
+
+**Dock layout editor.** Drag docks into the fields of a split.
+
+![The dock layout editor with two docks in a two-column split](media/screenshots/layout-editor.png)
+
+**Settings.** Manage your layouts, and choose the colours of the RedDragon theme.
+
+<p>
+<img src="media/screenshots/settings-layouts.png" alt="DragonDock Settings, Layouts page" width="49%">
+<img src="media/screenshots/settings-design.png" alt="DragonDock Settings, Design page" width="49%">
+</p>
 
 ## Installation
 
