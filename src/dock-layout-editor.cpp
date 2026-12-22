@@ -1202,7 +1202,7 @@ private:
 		QList<QDockWidget *> list;
 		if (!main)
 			return list;
-		for (QDockWidget *d : main->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
+		for (QDockWidget *d : AllDocks(main)) {
 			/* Docks their plugin keeps out of the editor (see docs/integration.md) */
 			if (d->objectName().isEmpty() || d->windowTitle().isEmpty() ||
 			    !Integration::Dock(d->objectName()).editor)

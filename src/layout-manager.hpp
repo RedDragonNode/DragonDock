@@ -20,6 +20,7 @@ the Free Software Foundation; either version 2 of the License, or
 
 #include "plugin-file.hpp"
 
+class QTimer;
 class QMainWindow;
 
 /* A saved arrangement of the OBS docks (QMainWindow::saveState) */
@@ -41,6 +42,8 @@ struct DockLayout {
 	/* The dock layout editor's fields, JSON:
 	 * {"<screen name>": {"pattern": n, "fields": ["<dock object name>", …]}} */
 	QByteArray arrangement;
+	/* Where the floating windows with several docks are (DockSnap::SaveGroups) */
+	QByteArray groups;
 };
 
 /* The plugin's own layout icons (data/icons/lay-<id>.svg) */
@@ -90,6 +93,9 @@ public:
 	bool IsDirty() const;
 	/* Remembers the current arrangement as "saved" (after it has settled) */
 	void CaptureBaseline(int delayMs = 400);
+	/* Floating windows with several docks: kept over a restart of OBS */
+	void RememberGroups();
+	void RestoreGroups();
 	/* Creates missing built-in layouts from the current arrangement */
 	void EnsureBuiltins();
 	bool NameExists(const QString &name) const;
@@ -120,6 +126,12 @@ signals:
 private:
 	LayoutManager() = default;
 	void PlaceBar();
+	/* The docks as they are now, into a layout */
+	void Capture(DockLayout &layout) const;
+	/* Restores the docks as they are. Qt shows the tabs of a floating group
+	 * on top when it was made with the mouse, but at the bottom, like all
+	 * others in OBS, once it was restored. */
+	void Refresh();
 	void SyncArea();
 	QString Fingerprint() const;
 	int ActiveIndex() const;
@@ -128,11 +140,13 @@ private:
 	QToolBar *bar = nullptr;
 	QList<DockLayout> layouts;
 	QString active;
+	QByteArray lastGroups;
 	QString baseline;
 	bool barVisible = true;
 	bool favoritesVisible = true;
 	bool favoritesPlaced = false;
 	bool applying = false;
+	QTimer *refreshTimer = nullptr;
 	bool migrated = false;
 	Qt::ToolBarArea barArea = Qt::TopToolBarArea;
 };

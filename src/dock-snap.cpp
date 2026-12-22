@@ -12,9 +12,14 @@ the Free Software Foundation; either version 2 of the License, or
 
 #include <obs-module.h>
 
+#include <QAbstractNativeEventFilter>
 #include <QAction>
+#include <QApplication>
 #include <QChildEvent>
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QCursor>
+#include <QDataStream>
 #include <QLineEdit>
 #include <QCompleter>
 #include <QContextMenuEvent>
@@ -22,8 +27,15 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
+#include <QLayout>
 #include <QMainWindow>
+#include <QMenu>
+#include <QMetaObject>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -375,9 +387,48 @@ private:
 	QScreen *hover = nullptr;
 };
 
+static bool Shown(QDockWidget *dock)
+{
+	return dock->toggleViewAction()->isChecked();
+}
+
+/* The shown docks of a floating group */
+static QList<QDockWidget *> GroupMembers(const QWidget *group)
+{
+	QList<QDockWidget *> members;
+	for (QDockWidget *member : group->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly))
+		if (Shown(member))
+			members << member;
+	return members;
+}
+
+/* The shown docks that float together with this one, itself included */
+static QList<QDockWidget *> MembersOf(QDockWidget *dock)
+{
+	QWidget *group = FloatingGroup(dock);
+	if (!group)
+		return {dock};
+	QList<QDockWidget *> members = GroupMembers(group);
+	if (!members.contains(dock))
+		members << dock;
+	return members;
+}
+
+static QStringList DockNames(const QWidget *group)
+{
+	QStringList names;
+	for (const QDockWidget *dock : group->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly))
+		names << dock->objectName();
+	names.sort();
+	return names;
+}
+
 class SnapPopup : public QFrame {
 public:
-	SnapPopup(QMainWindow *window, QDockWidget *fixedDock) : QFrame(nullptr, Qt::Popup), window(window)
+	SnapPopup(QMainWindow *window, QDockWidget *fixedDock, bool wholeGroup)
+		: QFrame(nullptr, Qt::Popup),
+		  window(window),
+		  wholeGroup(wholeGroup)
 	{
 		setAttribute(Qt::WA_DeleteOnClose);
 		setObjectName(QStringLiteral("dragondockSnapPopup"));
@@ -390,7 +441,13 @@ public:
 
 		if (fixedDock) {
 			dock = fixedDock;
-			auto *title = new QLabel(T("Snap.Title").arg(fixedDock->windowTitle()), this);
+			QStringList names{fixedDock->windowTitle()};
+			if (wholeGroup) {
+				names.clear();
+				for (QDockWidget *member : MembersOf(fixedDock))
+					names << member->windowTitle();
+			}
+			auto *title = new QLabel(T("Snap.Title").arg(names.join(QStringLiteral(" + "))), this);
 			QFont f = title->font();
 			f.setBold(true);
 			title->setFont(f);
@@ -400,8 +457,7 @@ public:
 			auto *row = new QHBoxLayout();
 			row->addWidget(new QLabel(T("Snap.Dock"), this));
 			combo = new QComboBox(this);
-			QList<QDockWidget *> docks =
-				window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+			QList<QDockWidget *> docks = AllDocks(window);
 			docks.erase(std::remove_if(docks.begin(), docks.end(),
 						   [](QDockWidget *d) { return d->windowTitle().isEmpty(); }),
 				    docks.end());
@@ -439,7 +495,7 @@ public:
 					return;
 				}
 				close();
-				DockSnap::Instance()->Place(target, zone.zone);
+				DockSnap::Instance()->Place(target, zone.zone, this->wholeGroup);
 			};
 			tiles->addWidget(tile);
 		}
@@ -464,7 +520,7 @@ public:
 		QScreen *obsScreen = window->screen();
 		QScreen *start = obsScreen;
 		QDockWidget *current = Target();
-		if (current && current->isFloating() && current->screen())
+		if (current && current->window() != window && current->screen())
 			start = current->screen();
 		else
 			for (QScreen *screen : QGuiApplication::screens())
@@ -491,7 +547,8 @@ public:
 				QScreen *screen = map->Selected();
 				close();
 				if (screen)
-					DockSnap::Instance()->PlaceOnScreen(target, screen, zone.rect);
+					DockSnap::Instance()->PlaceOnScreen(target, screen, zone.rect,
+									    this->wholeGroup);
 			};
 			monitorTiles->addWidget(tile);
 		}
@@ -530,6 +587,7 @@ private:
 	}
 
 	QMainWindow *window;
+	const bool wholeGroup;
 	QPointer<QDockWidget> dock;
 	QComboBox *combo = nullptr;
 	QLabel *hint = nullptr;
@@ -541,11 +599,6 @@ struct Group {
 	QList<QDockWidget *> members;
 	QRect geometry;
 };
-
-static bool Shown(QDockWidget *dock)
-{
-	return dock->toggleViewAction()->isChecked();
-}
 
 static QList<Group> Groups(QMainWindow *window, Qt::DockWidgetArea area, QDockWidget *exclude, Qt::Orientation orient)
 {
@@ -588,19 +641,45 @@ QWidget *CreateDockSnapMonitorMap(QScreen *obsScreen, QScreen *selected, std::fu
 
 /* ------------------------------------------------------------------------- */
 
+QWidget *FloatingGroup(const QDockWidget *dock)
+{
+	/* A private class of Qt, known by its name only */
+	QWidget *parent = dock ? dock->parentWidget() : nullptr;
+	return parent && !dock->isWindow() && parent->inherits("QDockWidgetGroupWindow") ? parent : nullptr;
+}
+
+QList<QDockWidget *> AllDocks(const QMainWindow *window)
+{
+	/* Not simply every QDockWidget below the window: a dock may contain a
+	 * window with docks of its own */
+	QList<QDockWidget *> docks = window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+	for (QWidget *child : window->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+		if (child->inherits("QDockWidgetGroupWindow"))
+			docks << child->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+	return docks;
+}
+
 DockSnap *DockSnap::Instance()
 {
 	static DockSnap *instance = new DockSnap();
 	return instance;
 }
 
+static void InstallGroupTitleFilter();
+
 void DockSnap::Install(QMainWindow *mainWindow)
 {
 	window = mainWindow;
+	SetGroupedDragging(true);
+	InstallGroupTitleFilter();
+	WatchReset();
 	window->installEventFilter(this);
-	for (QDockWidget *dock : window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly))
+	for (QDockWidget *dock : AllDocks(window))
 		Watch(dock);
 }
+
+/* Where a dock was in the main window before it floated */
+constexpr const char *AREA_PROPERTY = "dragondockArea";
 
 void DockSnap::Watch(QDockWidget *dock)
 {
@@ -608,6 +687,389 @@ void DockSnap::Watch(QDockWidget *dock)
 		return;
 	dock->setProperty("dragondockSnap", true);
 	dock->installEventFilter(this);
+	/* Pulled out of the window: from here on it may be dropped onto others */
+	connect(dock, &QDockWidget::topLevelChanged, this, [this, dock]() {
+		SetGroupedDragging(true);
+		/* Qt forgets it once the dock is in a group */
+		if (const auto area = window->dockWidgetArea(dock); area != Qt::NoDockWidgetArea)
+			dock->setProperty(AREA_PROPERTY, static_cast<int>(area));
+	});
+	/* Also when another tab comes to the front */
+	connect(dock, &QDockWidget::visibilityChanged, this, [this, dock]() { UpdateGroupTitle(FloatingGroup(dock)); });
+	WatchGroup(dock);
+}
+
+/* With this option floating docks can be dropped onto each other and become
+ * tabs, as OBS allows inside its window. But it also makes the title of a
+ * docked tab move all tabs at once, which OBS does not do: off for that. */
+void DockSnap::SetGroupedDragging(bool on)
+{
+	QMainWindow::DockOptions options = window->dockOptions();
+	options.setFlag(QMainWindow::GroupedDragging, on);
+	if (options != window->dockOptions())
+		window->setDockOptions(options);
+}
+
+/* The title bar of a floating group belongs to the group's window */
+void DockSnap::WatchGroup(QDockWidget *dock)
+{
+	QWidget *group = FloatingGroup(dock);
+	if (!group || group->property("dragondockSnap").toBool())
+		return;
+	group->setProperty("dragondockSnap", true);
+	group->installEventFilter(this);
+}
+
+/* The docks to be seen in a group: all but the tabs behind others */
+static QList<QDockWidget *> DocksInView(const QWidget *group)
+{
+	QList<QDockWidget *> docks;
+	for (QDockWidget *dock : group->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly))
+		if (Shown(dock) && group->rect().intersects(dock->geometry()))
+			docks << dock;
+	std::sort(docks.begin(), docks.end(),
+		  [](QDockWidget *a, QDockWidget *b) { return a->x() != b->x() ? a->x() < b->x() : a->y() < b->y(); });
+	return docks;
+}
+
+/* Qt names a group after its front tab only. With docks side by side it has
+ * no title, and Windows shows the one of the OBS window. */
+void DockSnap::UpdateGroupTitle(QWidget *group)
+{
+	if (!group)
+		return;
+	/* Once Qt has arranged the docks */
+	QTimer::singleShot(0, group, [group]() {
+		QStringList names;
+		for (const QDockWidget *dock : DocksInView(group))
+			names << dock->windowTitle();
+		const QString title = names.join(QStringLiteral(" + "));
+		if (!title.isEmpty() && title != group->windowTitle())
+			group->setWindowTitle(title);
+#ifdef _WIN32
+		/* OBS does not let its own docks be closed: no working X then */
+		bool closable = true;
+		for (const QDockWidget *dock : GroupMembers(group))
+			closable = closable && dock->features().testFlag(QDockWidget::DockWidgetClosable);
+		EnableMenuItem(GetSystemMenu(reinterpret_cast<HWND>(group->winId()), FALSE), SC_CLOSE,
+			       MF_BYCOMMAND | (closable ? MF_ENABLED : MF_GRAYED));
+#endif
+	});
+}
+
+#ifdef _WIN32
+/* Right-click on the title bar of a floating group. Unlike a single dock it has
+ * a window menu, which Windows opens before Qt gets to see the click. */
+class GroupTitleFilter : public QAbstractNativeEventFilter {
+public:
+	bool nativeEventFilter(const QByteArray &, void *message, qintptr *result) override
+	{
+		const MSG *msg = static_cast<MSG *>(message);
+		if ((msg->message != WM_NCRBUTTONDOWN && msg->message != WM_NCRBUTTONUP) || msg->wParam != HTCAPTION)
+			return false;
+		QWidget *group = QWidget::find(reinterpret_cast<WId>(msg->hwnd));
+		if (!group || !group->inherits("QDockWidgetGroupWindow"))
+			return false;
+		const QList<QDockWidget *> docks = DocksInView(group);
+		if (docks.isEmpty())
+			return false;
+		if (msg->message == WM_NCRBUTTONUP) {
+			QPointer<QDockWidget> dock(docks.first());
+			QTimer::singleShot(0, dock, [dock, pos = QCursor::pos()]() {
+				if (dock)
+					DockSnap::Instance()->ShowPopup(dock, pos, true);
+			});
+		}
+		/* Not set for messages straight from the queue */
+		if (result)
+			*result = 0;
+		return true;
+	}
+};
+#endif
+
+static void InstallGroupTitleFilter()
+{
+#ifdef _WIN32
+	static GroupTitleFilter filter;
+	qApp->installNativeEventFilter(&filter);
+#endif
+}
+
+QByteArray DockSnap::SaveGroups() const
+{
+	QJsonArray groups;
+	const auto add = [this, &groups](const QStringList &names, const QRect &g) {
+		QJsonArray areas;
+		for (const QString &name : names) {
+			const auto *dock = window->findChild<QDockWidget *>(name);
+			areas.append(dock ? dock->property(AREA_PROPERTY).toInt() : 0);
+		}
+		groups.append(QJsonObject{{QStringLiteral("docks"), QJsonArray::fromStringList(names)},
+					  {QStringLiteral("areas"), areas},
+					  {QStringLiteral("rect"), QJsonArray{g.x(), g.y(), g.width(), g.height()}}});
+	};
+	if (window) {
+		for (const QWidget *group : window->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
+			if (!group->inherits("QDockWidgetGroupWindow"))
+				continue;
+			add(DockNames(group), group->geometry());
+		}
+		for (QDockWidget *dock : AllDocks(window))
+			if (dock->isFloating() && Shown(dock) && !dock->objectName().isEmpty())
+				add({dock->objectName()}, dock->geometry());
+	}
+	return groups.isEmpty() ? QByteArray() : QJsonDocument(groups).toJson(QJsonDocument::Compact);
+}
+
+static QList<QWidget *> GroupWindows(const QMainWindow *window)
+{
+	QList<QWidget *> groups;
+	for (QWidget *child : window->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+		if (child->inherits("QDockWidgetGroupWindow") && !DockNames(child).isEmpty())
+			groups << child;
+	return groups;
+}
+
+void DockSnap::EndDrag(bool always)
+{
+	if (!window || (!always && QGuiApplication::mouseButtons() != Qt::NoButton))
+		return;
+	QList<QWidget *> windows = GroupWindows(window);
+	for (QDockWidget *dock : AllDocks(window))
+		if (dock->isWindow())
+			windows << dock;
+	for (QWidget *w : windows) {
+		QMouseEvent move(QEvent::NonClientAreaMouseMove, QPointF(), QPointF(w->pos()), Qt::NoButton,
+				 Qt::NoButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(w, &move);
+	}
+}
+
+void DockSnap::Ungroup(const QWidget *group)
+{
+	if (!window)
+		return;
+	EndDrag();
+	ungrouping = true;
+	for (QDockWidget *dock : AllDocks(window))
+		if (const QWidget *own = FloatingGroup(dock); own && (!group || own == group))
+			dock->setFloating(true);
+	ungrouping = false;
+}
+
+/* Double click on a floating title bar. Qt can't dock what was in a group: it
+ * has no place for it any more. Tabs stay together. */
+void DockSnap::DockBack(QDockWidget *dock)
+{
+	/* Docks locked in OBS stay where they are */
+	if (!dock->features().testFlag(QDockWidget::DockWidgetMovable))
+		return;
+	/* The button may still be down from the second click */
+	EndDrag(true);
+	QList<QDockWidget *> members{dock};
+	if (QWidget *group = FloatingGroup(dock)) {
+		members = MembersOf(dock);
+		Ungroup(group);
+	}
+	if (LayoutStuck())
+		Renew();
+	QDockWidget *first = members.first();
+	if (window->dockWidgetArea(first) == Qt::NoDockWidgetArea) {
+		auto area = static_cast<Qt::DockWidgetArea>(first->property(AREA_PROPERTY).toInt());
+		if (area == Qt::NoDockWidgetArea)
+			area = Qt::BottomDockWidgetArea;
+		window->addDockWidget(area, first);
+	}
+	for (QDockWidget *member : members) {
+		if (member != first)
+			window->tabifyDockWidget(first, member);
+		member->setFloating(false);
+		member->show();
+	}
+	dock->raise();
+}
+
+/* An entry of a dock in a saved window state: its name (length and UTF-16),
+ * flags and four numbers */
+struct SavedPlace {
+	qsizetype pos;
+	quint8 flags;
+	qint32 numbers[4];
+};
+
+/* From QDockAreaLayout */
+constexpr quint8 SAVED_FLOATING = 0x02;
+constexpr quint8 SAVED_IN_GROUP = 0x04;
+
+static QByteArray SavedName(const QString &name)
+{
+	QByteArray bytes;
+	QDataStream stream(&bytes, QIODevice::WriteOnly);
+	stream << name;
+	return bytes;
+}
+
+static QList<SavedPlace> SavedPlaces(const QByteArray &state, const QByteArray &name)
+{
+	QList<SavedPlace> places;
+	for (qsizetype pos = state.indexOf(name); pos >= 0; pos = state.indexOf(name, pos + name.size())) {
+		QDataStream stream(state.mid(pos + name.size(), 17));
+		SavedPlace place{pos, 0, {}};
+		stream >> place.flags;
+		for (qint32 &number : place.numbers)
+			stream >> number;
+		if (stream.status() == QDataStream::Ok)
+			places << place;
+	}
+	return places;
+}
+
+/* Whether this entry is where the dock is now, not where it once was */
+static bool IsCurrentPlace(const SavedPlace &place, const QDockWidget *dock)
+{
+	const qint32 *n = place.numbers;
+	if (dock->isWindow())
+		return (place.flags & SAVED_FLOATING) && QRect(n[0], n[1], n[2], n[3]) == dock->geometry();
+	/* Old places have no minimum and maximum size */
+	return !(place.flags & SAVED_FLOATING) && n[3] != 0;
+}
+
+QByteArray DockSnap::SaveState() const
+{
+	if (!window)
+		return {};
+	QByteArray state = window->saveState();
+	for (const QDockWidget *dock : AllDocks(window)) {
+		if (dock->objectName().isEmpty())
+			continue;
+		const QByteArray name = SavedName(dock->objectName());
+		QList<SavedPlace> places = SavedPlaces(state, name);
+		/* The place in the group, and one to dock back to */
+		places.removeIf([](const SavedPlace &place) { return place.flags & SAVED_IN_GROUP; });
+		if (places.size() < 2)
+			continue;
+		qsizetype keep = 0;
+		for (qsizetype i = 0; i < places.size() && !FloatingGroup(dock); i++) {
+			if (IsCurrentPlace(places[i], dock)) {
+				keep = i;
+				break;
+			}
+		}
+		/* Qt skips entries without a name */
+		for (qsizetype i = places.size() - 1; i >= 0; i--)
+			if (i != keep)
+				state.replace(places[i].pos, name.size(), SavedName(QStringLiteral("")));
+	}
+	return state;
+}
+
+void DockSnap::Renew()
+{
+	if (!window)
+		return;
+	EndDrag(true);
+	/* Without its old places, a list of tabs may forget the one in front */
+	QList<QDockWidget *> front;
+	for (QDockWidget *dock : AllDocks(window))
+		if (dock->isVisible() && !dock->visibleRegion().isEmpty())
+			front << dock;
+	const QByteArray groups = SaveGroups();
+	window->restoreState(SaveState());
+	/* It has the size from before a drag */
+	window->layout()->invalidate();
+	window->layout()->activate();
+	RestoreGroups(groups);
+	for (QDockWidget *dock : front)
+		if (!dock->isWindow())
+			dock->raise();
+}
+
+/* After a dock was dragged out, Qt 6.11 no longer arranges the main window: it
+ * keeps an old state until the next drop or restoreState. A dock placed now
+ * would stay invisible. Also without this plugin. */
+bool DockSnap::LayoutStuck() const
+{
+	QLayout *layout = window->layout();
+	const QRect rect = layout->geometry();
+	layout->setGeometry(rect.adjusted(0, 0, 0, 1));
+	if (layout->geometry() == rect)
+		return true;
+	layout->setGeometry(rect);
+	return false;
+}
+
+/* Once the docks have settled, not in the middle of a drag */
+void DockSnap::Tidy()
+{
+	if (tidyPending)
+		return;
+	tidyPending = true;
+	QTimer::singleShot(100, this, [this]() {
+		tidyPending = false;
+		if (QGuiApplication::mouseButtons() != Qt::NoButton)
+			Tidy();
+		else if (SaveState() != window->saveState())
+			emit RenewNeeded();
+	});
+}
+
+/* "Reset Docks" of OBS restores a state too, but does not know about groups:
+ * then it has to be done once more, without them */
+void DockSnap::WatchReset()
+{
+	auto *action = window->findChild<QAction *>(QStringLiteral("resetDocks"));
+	auto *menu = window->findChild<QMenu *>(QStringLiteral("menuDocks"));
+	if (!action || !menu)
+		return;
+	connect(menu, &QMenu::aboutToShow, this, [this]() {
+		EndDrag();
+		groupsBeforeReset = !GroupWindows(window).isEmpty();
+	});
+	connect(action, &QAction::triggered, this, [this]() {
+		/* Still there: the user said no */
+		if (groupsBeforeReset && GroupWindows(window).isEmpty())
+			QMetaObject::invokeMethod(window, "on_resetDocks_triggered", Q_ARG(bool, true));
+		groupsBeforeReset = false;
+	});
+}
+
+void DockSnap::RestoreGroups(const QByteArray &json)
+{
+	if (!window || json.isEmpty())
+		return;
+	QHash<QString, QWidget *> windows;
+	for (QWidget *group : GroupWindows(window))
+		windows.insert(DockNames(group).join(QChar('\n')), group);
+
+	for (const QJsonValue &value : QJsonDocument::fromJson(json).array()) {
+		const QJsonObject saved = value.toObject();
+		const QStringList names = saved.value(QStringLiteral("docks")).toVariant().toStringList();
+		const QJsonArray r = saved.value(QStringLiteral("rect")).toArray();
+		const QRect rect(r.at(0).toInt(), r.at(1).toInt(), r.at(2).toInt(), r.at(3).toInt());
+		const QJsonArray areas = saved.value(QStringLiteral("areas")).toArray();
+		for (qsizetype i = 0; i < names.size() && i < areas.size(); i++)
+			if (auto *dock = window->findChild<QDockWidget *>(names[i]); dock && areas[i].toInt())
+				dock->setProperty(AREA_PROPERTY, areas[i].toInt());
+		/* Not onto a monitor that is gone */
+		const bool usable = rect.isValid() && QGuiApplication::screenAt(rect.center());
+		if (names.size() == 1) {
+			for (QDockWidget *dock : AllDocks(window)) {
+				if (dock->objectName() != names.first() || Shown(dock))
+					continue;
+				dock->setFloating(true);
+				if (usable)
+					dock->setGeometry(rect);
+				dock->show();
+				if (!usable)
+					continue;
+				/* Once more, now that the window has its title bar */
+				dock->setGeometry(rect);
+			}
+		} else if (QWidget *group = windows.value(names.join(QChar('\n'))); group && usable) {
+			group->setGeometry(rect);
+		}
+	}
 }
 
 bool DockSnap::eventFilter(QObject *watched, QEvent *event)
@@ -618,10 +1080,106 @@ bool DockSnap::eventFilter(QObject *watched, QEvent *event)
 			Watch(dock);
 		return false;
 	}
+	if (watched == window && event->type() == QEvent::Resize) {
+		QTimer::singleShot(0, this, [this]() {
+			if (window->isVisible() && !window->isMinimized() &&
+			    window->layout()->geometry().bottomRight() != window->contentsRect().bottomRight())
+				emit RenewNeeded();
+		});
+		return false;
+	}
 
 	auto *dock = qobject_cast<QDockWidget *>(watched);
-	if (!dock)
+	if (!dock) {
+		switch (event->type()) {
+		case QEvent::LayoutRequest:
+		case QEvent::Resize:
+		case QEvent::Show:
+		case QEvent::WindowTitleChange:
+			if (watched->inherits("QDockWidgetGroupWindow"))
+				UpdateGroupTitle(static_cast<QWidget *>(watched));
+			break;
+		case QEvent::NonClientAreaMouseButtonDblClick:
+			if (watched->inherits("QDockWidgetGroupWindow") &&
+			    static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
+				const QList<QDockWidget *> docks = DocksInView(static_cast<QWidget *>(watched));
+				if (docks.isEmpty())
+					break;
+				/* Not in here: the window goes away */
+				QTimer::singleShot(0, docks.first(), [this, dock = docks.first()]() {
+					if (FloatingGroup(dock))
+						DockBack(dock);
+				});
+				return true;
+			}
+			break;
+		default:
+			break;
+		}
 		return false;
+	}
+
+	switch (event->type()) {
+	case QEvent::ParentAboutToChange:
+		leaving = dock->isWindow() ? dock : nullptr;
+		leavingGeometry = dock->geometry();
+		/* The last dock of a group: Qt closes the group's window and gives
+		 * the dock one that is smaller by a title bar */
+		if (QWidget *parent = dock->parentWidget();
+		    parent && parent->inherits("QDockWidgetGroupWindow") && DockNames(parent).size() == 1)
+			leavingGeometry = parent->geometry();
+		return false;
+	case QEvent::ParentChange:
+		WatchGroup(dock);
+		Tidy();
+		if (QWidget *group = FloatingGroup(dock)) {
+			/* Another dock is dragged over this floating one: Qt makes a
+			 * window for both, but a tiny one in the middle of OBS. It
+			 * belongs where this dock was. Not while a saved arrangement is
+			 * restored. */
+			const bool alone =
+				group->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly).size() == 1;
+			if (alone && leaving == dock && (QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+				if (hovered != dock)
+					hoveredGeometry = leavingGeometry;
+				hovered = dock;
+				group->setGeometry(hoveredGeometry);
+			} else {
+				/* Dropped: they stay together */
+				if (hovered)
+					emit RenewNeeded();
+				hovered = nullptr;
+			}
+		} else if (leaving == dock && !ungrouping) {
+			/* Alone again. Also after another dock was only dragged across it:
+			 * then it is as small as it was with the gap for the other one. */
+			const QRect geometry = hovered == dock ? hoveredGeometry : leavingGeometry;
+			QTimer::singleShot(0, dock, [this, dock, geometry]() {
+				if (hovered == dock)
+					hovered = nullptr;
+				if (dock->isFloating())
+					dock->setGeometry(geometry);
+			});
+		}
+		leaving = nullptr;
+		return false;
+	case QEvent::MouseButtonPress:
+		if (static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton)
+			SetGroupedDragging(dock->isWindow());
+		return false;
+	case QEvent::MouseButtonRelease:
+	case QEvent::NonClientAreaMouseButtonPress:
+		SetGroupedDragging(true);
+		return false;
+	case QEvent::NonClientAreaMouseButtonDblClick:
+		if (static_cast<QMouseEvent *>(event)->button() != Qt::LeftButton || !dock->isFloating() ||
+		    window->dockWidgetArea(dock) != Qt::NoDockWidgetArea)
+			return false;
+		QTimer::singleShot(0, dock, [this, dock]() { DockBack(dock); });
+		return true;
+	default:
+		break;
+	}
 
 	/* A floating dock's title bar counts as window frame: no context menu
 	 * event there, only the raw right click */
@@ -646,11 +1204,11 @@ bool DockSnap::eventFilter(QObject *watched, QEvent *event)
 	return true;
 }
 
-void DockSnap::ShowPopup(QDockWidget *dock, const QPoint &globalPos)
+void DockSnap::ShowPopup(QDockWidget *dock, const QPoint &globalPos, bool wholeGroup)
 {
 	if (!window)
 		return;
-	auto *popup = new SnapPopup(window, dock);
+	auto *popup = new SnapPopup(window, dock, wholeGroup);
 	popup->adjustSize();
 
 	/* Below the click, kept on the screen */
@@ -694,6 +1252,7 @@ static void InsertAt(QMainWindow *window, QDockWidget *dock, Qt::DockWidgetArea 
 	const int extent =
 		groups.isEmpty() ? 0 : (sideArea ? groups.first().geometry.width() : groups.first().geometry.height());
 	window->addDockWidget(area, dock, orient);
+	dock->setFloating(false);
 	dock->show();
 	if (index < 0 || index >= groups.size()) {
 		if (extent > 0)
@@ -715,20 +1274,52 @@ static void InsertAt(QMainWindow *window, QDockWidget *dock, Qt::DockWidgetArea 
 		window->resizeDocks({dock}, {extent}, sideArea ? Qt::Horizontal : Qt::Vertical);
 }
 
-void DockSnap::Place(QDockWidget *dock, Zone zone)
+void DockSnap::Place(QDockWidget *dock, Zone zone, bool wholeGroup)
 {
 	if (!window || !dock)
 		return;
 
+	if (QWidget *group = FloatingGroup(dock)) {
+		if (wholeGroup && zone == Floating) {
+			QRect g(QPoint(), group->size().expandedTo(QSize(360, 420)));
+			g.moveCenter(window->geometry().center());
+			group->setGeometry(g);
+			group->raise();
+			return;
+		}
+		if (wholeGroup) {
+			/* This dock first, the others become its tabs again */
+			const QList<QDockWidget *> members = MembersOf(dock);
+			Ungroup(group);
+			Place(dock, zone);
+			for (QDockWidget *member : members) {
+				if (member == dock)
+					continue;
+				/* Qt only docks what has a place in the main window */
+				window->tabifyDockWidget(dock, member);
+				member->setFloating(false);
+				member->show();
+			}
+			dock->raise();
+			return;
+		}
+		/* Out of the group: a window of its own first */
+		dock->setFloating(true);
+	}
+
+	if (zone != Floating && LayoutStuck())
+		Renew();
 	dock->setFloating(false);
 	switch (zone) {
 	case LeftFull:
 		window->addDockWidget(Qt::LeftDockWidgetArea, dock, Qt::Horizontal);
+		dock->setFloating(false);
 		dock->show();
 		window->resizeDocks({dock}, {320}, Qt::Horizontal);
 		break;
 	case RightFull:
 		window->addDockWidget(Qt::RightDockWidgetArea, dock, Qt::Horizontal);
+		dock->setFloating(false);
 		dock->show();
 		window->resizeDocks({dock}, {320}, Qt::Horizontal);
 		break;
@@ -746,6 +1337,7 @@ void DockSnap::Place(QDockWidget *dock, Zone zone)
 		break;
 	case BottomFull:
 		window->addDockWidget(Qt::BottomDockWidgetArea, dock, Qt::Vertical);
+		dock->setFloating(false);
 		dock->show();
 		window->resizeDocks({dock}, {240}, Qt::Vertical);
 		break;
@@ -762,6 +1354,7 @@ void DockSnap::Place(QDockWidget *dock, Zone zone)
 		break;
 	case TopFull:
 		window->addDockWidget(Qt::TopDockWidgetArea, dock, Qt::Vertical);
+		dock->setFloating(false);
 		dock->show();
 		window->resizeDocks({dock}, {200}, Qt::Vertical);
 		break;
@@ -811,24 +1404,29 @@ static void PlaceNative(QWidget *window, HMONITOR monitor, const QRectF &rel)
 }
 #endif
 
-void DockSnap::PlaceOnScreen(QDockWidget *dock, QScreen *screen, const QRectF &rel)
+void DockSnap::PlaceOnScreen(QDockWidget *dock, QScreen *screen, const QRectF &rel, bool wholeGroup)
 {
 	if (!dock || !screen)
 		return;
+	/* The window to move: the dock itself, or the one it shares with others */
+	QWidget *win = wholeGroup ? FloatingGroup(dock) : nullptr;
+	if (!win) {
+		dock->setFloating(true);
+		win = dock;
+	}
+	win->show();
 #ifdef _WIN32
 	if (HMONITOR monitor = MonitorHandle(screen)) {
-		dock->setFloating(true);
-		dock->show();
-		PlaceNative(dock, monitor, rel);
+		PlaceNative(win, monitor, rel);
 		/* Moving to a monitor with other scaling resizes the window once
 		 * more: place it again when that is done */
-		QPointer<QDockWidget> guard(dock);
-		QTimer::singleShot(150, dock, [guard, monitor, rel]() {
-			if (guard && guard->isFloating())
+		QPointer<QWidget> guard(win);
+		QTimer::singleShot(150, win, [guard, monitor, rel]() {
+			if (guard && guard->isWindow())
 				PlaceNative(guard, monitor, rel);
 		});
-		dock->raise();
-		dock->activateWindow();
+		win->raise();
+		win->activateWindow();
 		return;
 	}
 #endif
@@ -836,24 +1434,22 @@ void DockSnap::PlaceOnScreen(QDockWidget *dock, QScreen *screen, const QRectF &r
 	QRect target(area.x() + qRound(rel.x() * area.width()), area.y() + qRound(rel.y() * area.height()),
 		     qRound(rel.width() * area.width()), qRound(rel.height() * area.height()));
 
-	dock->setFloating(true);
-	dock->show();
 	/* First onto the monitor (its scaling may differ), then the size; the
 	 * frame (title bar) is part of the field */
-	dock->move(target.topLeft());
-	const QRect frame = dock->frameGeometry();
-	const QRect inner = dock->geometry();
+	win->move(target.topLeft());
+	const QRect frame = win->frameGeometry();
+	const QRect inner = win->geometry();
 	const QMargins margins(inner.left() - frame.left(), inner.top() - frame.top(), frame.right() - inner.right(),
 			       frame.bottom() - inner.bottom());
-	dock->setGeometry(target.marginsRemoved(margins));
-	dock->raise();
-	dock->activateWindow();
+	win->setGeometry(target.marginsRemoved(margins));
+	win->raise();
+	win->activateWindow();
 
 	/* Windows places the frame a little differently (scaling, borders):
 	 * measure once it is there and correct position and size */
-	QPointer<QDockWidget> guard(dock);
-	QTimer::singleShot(80, dock, [guard, target]() {
-		if (!guard || !guard->isFloating())
+	QPointer<QWidget> guard(win);
+	QTimer::singleShot(80, win, [guard, target]() {
+		if (!guard || !guard->isWindow())
 			return;
 		const QRect actual = guard->frameGeometry();
 		const QPoint shift = target.topLeft() - actual.topLeft();

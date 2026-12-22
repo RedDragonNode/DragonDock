@@ -10,8 +10,12 @@ the Free Software Foundation; either version 2 of the License, or
 
 #pragma once
 
+#include <QByteArray>
+#include <QList>
 #include <QObject>
 #include <QPoint>
+#include <QPointer>
+#include <QRect>
 
 #include <functional>
 
@@ -27,6 +31,12 @@ class QWidget;
 QWidget *CreateDockSnapMonitorMap(QScreen *obsScreen, QScreen *selected, std::function<void(QScreen *)> onSelect,
 				  QWidget *parent);
 
+/* Every dock of the OBS window, also those in a floating window with tabs:
+ * Qt puts these into a window of their own, between OBS and the dock */
+QList<QDockWidget *> AllDocks(const QMainWindow *window);
+/* That window, or nullptr if the dock is docked or floats alone */
+QWidget *FloatingGroup(const QDockWidget *dock);
+
 /* Snap layouts for docks, like the ones Windows 11 shows on the maximize
  * button: small pictures of the OBS window, a click on a field puts the dock
  * there. Opened by right-clicking a dock's title bar, or from the layout bar
@@ -38,8 +48,9 @@ public:
 	static DockSnap *Instance();
 	void Install(QMainWindow *window);
 
-	/* dock may be nullptr: the popup then offers a list of docks */
-	void ShowPopup(QDockWidget *dock, const QPoint &globalPos);
+	/* dock may be nullptr: the popup then offers a list of docks. With
+	 * wholeGroup, all docks that float together with this one are placed */
+	void ShowPopup(QDockWidget *dock, const QPoint &globalPos, bool wholeGroup = false);
 
 	enum Zone {
 		LeftFull,
@@ -55,9 +66,37 @@ public:
 		TopFull,
 		Floating,
 	};
-	void Place(QDockWidget *dock, Zone zone);
+	/* A dock from a floating group leaves it, unless wholeGroup is set */
+	void Place(QDockWidget *dock, Zone zone, bool wholeGroup = false);
 	/* Floating, filling part of a monitor (rel: 0..1 of its work area) */
-	void PlaceOnScreen(QDockWidget *dock, class QScreen *screen, const class QRectF &rel);
+	void PlaceOnScreen(QDockWidget *dock, class QScreen *screen, const class QRectF &rel, bool wholeGroup = false);
+
+	/* Position and size of the floating windows, JSON:
+	 * [{"docks": ["<object name>", …], "areas": [<Qt::DockWidgetArea>, …],
+	 *   "rect": [x, y, w, h]}]. Needed on top
+	 * of QMainWindow::saveState: Qt restores a group a title bar too low,
+	 * again with every restart, and does not save docks at all that were
+	 * taken out of a group. */
+	QByteArray SaveGroups() const;
+	void RestoreGroups(const QByteArray &json);
+	/* A click on a floating title bar starts a drag in Qt. It ends with the next
+	 * mouse move there, not with the release. Restoring a state before that
+	 * crashes. Leaves a real drag alone, unless always is set. */
+	void EndDrag(bool always = false);
+	/* Before QMainWindow::restoreState: Qt closes a group in the middle of it
+	 * and leaves its last dock floating, whatever the saved state says.
+	 * Without a group: all of them. */
+	void Ungroup(const QWidget *group = nullptr);
+	/* QMainWindow::saveState without old places. A dock that was in a group
+	 * leaves entries behind in Qt's layout. They are saved as well, and the
+	 * first one wins when the state is restored: the dock would be gone. */
+	QByteArray SaveState() const;
+	/* Restores the present arrangement once more. Floating docks flash up. */
+	void Renew();
+
+signals:
+	/* Renew as soon as no mouse button is down */
+	void RenewNeeded();
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
@@ -65,6 +104,22 @@ protected:
 private:
 	DockSnap() = default;
 	void Watch(QDockWidget *dock);
+	void WatchGroup(QDockWidget *dock);
+	void UpdateGroupTitle(QWidget *group);
+	void SetGroupedDragging(bool on);
+	void DockBack(QDockWidget *dock);
+	bool LayoutStuck() const;
+	void WatchReset();
+	void Tidy();
 
 	QMainWindow *window = nullptr;
+	/* A floating dock that is about to get another parent, and where it was */
+	QPointer<QDockWidget> leaving;
+	QRect leavingGeometry;
+	/* A floating dock while another one is dragged over it */
+	QPointer<QDockWidget> hovered;
+	QRect hoveredGeometry;
+	bool ungrouping = false;
+	bool tidyPending = false;
+	bool groupsBeforeReset = false;
 };

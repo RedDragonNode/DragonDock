@@ -20,6 +20,7 @@
 - **Layouts with one click.** Save the arrangement of all docks under a name, floating docks included. The **layout bar** switches between them. **Live** and **Build** are always there: a tidy view while you stream, a full one while you set things up.
 - **Layouts that follow your profile.** Bind a layout to an OBS profile, a scene collection, or both. It is applied when that profile or collection becomes active.
 - **Snap layouts for docks.** Right-click a dock's title (or use the button in the layout bar) and click a field. The dock goes there, in the OBS window or on any monitor.
+- **Tabs for floating docks.** Drag a floating dock onto another one, and they share a window as tabs, as docks inside OBS do. Layouts remember these groups. Double-click the title to dock them back.
 - **Dock layout editor.** Right-click the snap button to drag docks into the fields of a monitor split, or make your own splits.
 - **Scenes dock with folders and colours.** Keep many scenes in order.
 - **Favourites dock.** Your most used scenes as large buttons, shown in the Live layout. Pick them in the Build layout by right-clicking a scene.
@@ -111,6 +112,7 @@ GPL v2 or later, see [LICENSE](LICENSE).
 - **Layouts mit einem Klick** über die Layoutleiste. „Live“ und „Bauen“ sind immer da.
 - Ein Layout lässt sich an ein **Profil**, eine **Szenensammlung** oder beides binden.
 - **Andock-Layouts** wie in Windows 11, für das OBS-Fenster und jeden Monitor, dazu ein **Dock-Layout-Editor**.
+- **Reiter für schwebende Docks:** Zieh ein schwebendes Dock auf ein anderes, und beide teilen sich ein Fenster, wie Docks im OBS-Fenster. Layouts merken sich diese Gruppen, ein Doppelklick auf den Titel dockt sie wieder an.
 - Das Dock **„DragonDock Szenen“** mit Ordnern und Farben und das Dock **„DragonDock Favoriten“**.
 - Das OBS-Design **„RedDragon“** in Farben deiner Wahl.
 

@@ -148,6 +148,13 @@ void LayoutManager::Init(QMainWindow *mainWindow)
 
 	bar = new LayoutBar(window);
 	PlaceBar();
+	/* Once Qt has put the dropped dock in its place, and only once per drop:
+	 * the floating docks flash up briefly */
+	refreshTimer = new QTimer(this);
+	refreshTimer->setSingleShot(true);
+	refreshTimer->setInterval(250);
+	connect(refreshTimer, &QTimer::timeout, this, &LayoutManager::Refresh);
+	connect(DockSnap::Instance(), &DockSnap::RenewNeeded, refreshTimer, qOverload<>(&QTimer::start));
 }
 
 void LayoutManager::PlaceBar()
@@ -190,6 +197,7 @@ void LayoutManager::Load()
 		break;
 	}
 	active = QString::fromUtf8(obs_data_get_string(root, "active"));
+	lastGroups = QByteArray(obs_data_get_string(root, "groups"));
 
 	obs_data_array_t *array = obs_data_get_array(root, "layouts");
 	const size_t count = obs_data_array_count(array);
@@ -205,6 +213,7 @@ void LayoutManager::Load()
 		layout.bindProfile = QString::fromUtf8(obs_data_get_string(item, "bind_profile"));
 		layout.bindCollection = QString::fromUtf8(obs_data_get_string(item, "bind_collection"));
 		layout.arrangement = QByteArray(obs_data_get_string(item, "arrangement"));
+		layout.groups = QByteArray(obs_data_get_string(item, "groups"));
 		const QString icon = QString::fromUtf8(obs_data_get_string(item, "icon"));
 		if (LayoutIconIds().contains(icon))
 			layout.icon = icon;
@@ -262,6 +271,7 @@ void LayoutManager::Save()
 	obs_data_set_bool(root, "favorites_placed", favoritesPlaced);
 	obs_data_set_int(root, "bar_area", (int)barArea);
 	obs_data_set_string(root, "active", active.toUtf8().constData());
+	obs_data_set_string(root, "groups", lastGroups.constData());
 
 	obs_data_array_t *array = obs_data_array_create();
 	for (const DockLayout &layout : layouts) {
@@ -275,6 +285,7 @@ void LayoutManager::Save()
 		obs_data_set_string(item, "bind_profile", layout.bindProfile.toUtf8().constData());
 		obs_data_set_string(item, "bind_collection", layout.bindCollection.toUtf8().constData());
 		obs_data_set_string(item, "arrangement", layout.arrangement.constData());
+		obs_data_set_string(item, "groups", layout.groups.constData());
 		obs_data_array_push_back(array, item);
 		obs_data_release(item);
 	}
@@ -284,6 +295,36 @@ void LayoutManager::Save()
 	if (!obs_data_save_json_safe(root, ConfigFile().toUtf8().constData(), "tmp", "bak"))
 		obs_log(LOG_WARNING, "could not save layouts");
 	obs_data_release(root);
+}
+
+void LayoutManager::Capture(DockLayout &layout) const
+{
+	layout.state = DockSnap::Instance()->SaveState();
+	layout.groups = DockSnap::Instance()->SaveGroups();
+}
+
+void LayoutManager::Refresh()
+{
+	if (!window || applying)
+		return;
+	/* Not in the middle of the next drag */
+	if (QGuiApplication::mouseButtons() != Qt::NoButton) {
+		refreshTimer->start();
+		return;
+	}
+	applying = true;
+	DockSnap::Instance()->Renew();
+	applying = false;
+}
+
+void LayoutManager::RememberGroups()
+{
+	lastGroups = DockSnap::Instance()->SaveGroups();
+}
+
+void LayoutManager::RestoreGroups()
+{
+	DockSnap::Instance()->RestoreGroups(lastGroups);
 }
 
 bool LayoutManager::NameExists(const QString &name) const
@@ -300,7 +341,7 @@ bool LayoutManager::Add(const QString &name)
 		return false;
 	DockLayout layout;
 	layout.name = name.trimmed();
-	layout.state = window->saveState();
+	Capture(layout);
 	layouts.append(layout);
 	active = name.trimmed();
 	CaptureBaseline(0);
@@ -313,7 +354,7 @@ void LayoutManager::Overwrite(int index)
 {
 	if (!window || index < 0 || index >= layouts.size())
 		return;
-	layouts[index].state = window->saveState();
+	Capture(layouts[index]);
 	active = layouts[index].name;
 	CaptureBaseline(0);
 	Save();
@@ -341,7 +382,7 @@ void LayoutManager::EnsureBuiltins()
 		layout.builtin = QString::fromLatin1(b.id);
 		layout.name = T(b.nameKey);
 		layout.icon = layout.builtin;
-		layout.state = window->saveState();
+		Capture(layout);
 		/* A user layout with the same name becomes the built-in one's arrangement */
 		for (int i = 0; i < layouts.size(); i++) {
 			if (layouts[i].name.compare(layout.name, Qt::CaseInsensitive) == 0) {
@@ -412,7 +453,7 @@ void LayoutManager::AddCanvasLayout(const QString &uuid, const QString &canvasNa
 	layout.icon = QStringLiteral("canvas");
 	layout.canvasUuid = uuid;
 	/* The current arrangement, which already shows the new canvas dock */
-	layout.state = window->saveState();
+	Capture(layout);
 	layouts.append(layout);
 	Save();
 	emit Changed();
@@ -481,7 +522,7 @@ QString LayoutManager::Fingerprint() const
 	if (!window)
 		return QString();
 	QStringList parts;
-	const QList<QDockWidget *> docks = window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+	const QList<QDockWidget *> docks = AllDocks(window);
 	for (const QDockWidget *dock : docks) {
 		/* Docks a plugin shows and hides by itself (like the favourites
 		 * dock, Live only) are no change of the user's */
@@ -489,6 +530,24 @@ QString LayoutManager::Fingerprint() const
 			continue;
 		if (!dock->isVisible()) {
 			parts << dock->objectName() + QStringLiteral(":hidden");
+			continue;
+		}
+		/* Floating as tabs of one window: which docks share it, and where that
+		 * window is. The tab in front does not matter. */
+		if (const QWidget *group = FloatingGroup(dock)) {
+			QStringList names;
+			for (const QDockWidget *member :
+			     group->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly))
+				if (member->toggleViewAction()->isChecked())
+					names << member->objectName();
+			names.sort();
+			const QRect w = group->geometry();
+			parts << QStringLiteral("%1:tabs[%2]:%3,%4,%5x%6")
+					 .arg(dock->objectName(), names.join(QChar('+')))
+					 .arg(w.x())
+					 .arg(w.y())
+					 .arg(w.width())
+					 .arg(w.height());
 			continue;
 		}
 		const QRect g = dock->geometry();
@@ -584,8 +643,21 @@ void LayoutManager::PlaceArrangement(int index)
 			const QString name = docks[f].toString();
 			if (name.isEmpty())
 				continue;
-			if (auto *dock = window->findChild<QDockWidget *>(name))
-				DockSnap::Instance()->PlaceOnScreen(dock, screen, fields[f]);
+			auto *dock = window->findChild<QDockWidget *>(name);
+			if (!dock)
+				continue;
+			/* Saved as tabs with other docks: they stay together. The group is
+			 * put exactly into the field it is in, or left where it was saved */
+			if (const QWidget *group = FloatingGroup(dock)) {
+				const QRect avail = screen->availableGeometry();
+				const QRectF field(avail.x() + fields[f].x() * avail.width(),
+						   avail.y() + fields[f].y() * avail.height(),
+						   fields[f].width() * avail.width(),
+						   fields[f].height() * avail.height());
+				if (!field.contains(group->geometry().center()))
+					continue;
+			}
+			DockSnap::Instance()->PlaceOnScreen(dock, screen, fields[f], true);
 		}
 	}
 }
@@ -640,7 +712,7 @@ bool LayoutManager::RequestApply(int index, QWidget *parent)
 		box.exec();
 
 		if (box.clickedButton() == save) {
-			layouts[current].state = window->saveState();
+			Capture(layouts[current]);
 			Save();
 		} else if (box.clickedButton() == discard) {
 			/* nothing saved: the target layout is simply applied */
@@ -659,7 +731,9 @@ bool LayoutManager::Apply(int index)
 		return false;
 	SyncArea();
 	applying = true;
+	DockSnap::Instance()->Ungroup();
 	const bool ok = window->restoreState(layouts[index].state);
+	DockSnap::Instance()->RestoreGroups(layouts[index].groups);
 	/* The layout may have been saved with the bar elsewhere */
 	PlaceBar();
 	if (ok)

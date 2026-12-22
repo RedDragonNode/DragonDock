@@ -180,6 +180,7 @@ static void frontend_event(enum obs_frontend_event event, void *)
 		LayoutManager *layouts = LayoutManager::Instance();
 		/* OBS restored its own window state: put the layout bar back in place */
 		layouts->SetBarVisible(layouts->BarVisible());
+		layouts->RestoreGroups();
 		/* "Live" and "Bauen" always exist; new ones start with the current arrangement */
 		layouts->EnsureBuiltins();
 		/* Taken over from DragonCast: OBS does not know the docks' new
@@ -198,6 +199,7 @@ static void frontend_event(enum obs_frontend_event event, void *)
 	case OBS_FRONTEND_EVENT_EXIT:
 		/* Docks are hidden while OBS closes: that is no choice of the user */
 		favoritesReady = false;
+		LayoutManager::Instance()->RememberGroups();
 		/* Remember where the layout bar was dragged to */
 		LayoutManager::Instance()->Save();
 		break;
