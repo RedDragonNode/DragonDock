@@ -128,6 +128,7 @@ private:
 	void PlaceBar();
 	/* The docks as they are now, into a layout */
 	void Capture(DockLayout &layout) const;
+	void TrimArrangement(DockLayout &layout) const;
 	/* Restores the docks as they are. Qt shows the tabs of a floating group
 	 * on top when it was made with the mouse, but at the bottom, like all
 	 * others in OBS, once it was restored. */

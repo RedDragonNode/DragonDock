@@ -36,6 +36,11 @@ QWidget *CreateDockSnapMonitorMap(QScreen *obsScreen, QScreen *selected, std::fu
 QList<QDockWidget *> AllDocks(const QMainWindow *window);
 /* That window, or nullptr if the dock is docked or floats alone */
 QWidget *FloatingGroup(const QDockWidget *dock);
+/* The dock whose tab is in front there */
+QDockWidget *FrontDock(const QWidget *group);
+/* Brings the tab of a dock to the front. QDockWidget::raise does nothing in a
+ * floating group. */
+void RaiseTab(QDockWidget *dock);
 
 /* Snap layouts for docks, like the ones Windows 11 shows on the maximize
  * button: small pictures of the OBS window, a click on a field puts the dock
@@ -70,6 +75,13 @@ public:
 	void Place(QDockWidget *dock, Zone zone, bool wholeGroup = false);
 	/* Floating, filling part of a monitor (rel: 0..1 of its work area) */
 	void PlaceOnScreen(QDockWidget *dock, class QScreen *screen, const class QRectF &rel, bool wholeGroup = false);
+	/* The same for several docks as tabs of one window. front may be nullptr.
+	 * Docks that share the window already but are not in the list leave it,
+	 * unless keepOthers is set. */
+	void PlaceTabs(const QList<QDockWidget *> &docks, QDockWidget *front, class QScreen *screen,
+		       const class QRectF &rel, bool keepOthers = false);
+	/* Out of its group, into a window of its own a little beside it */
+	void TakeOut(QDockWidget *dock);
 
 	/* Position and size of the floating windows, JSON:
 	 * [{"docks": ["<object name>", …], "areas": [<Qt::DockWidgetArea>, …],
@@ -83,14 +95,16 @@ public:
 	 * mouse move there, not with the release. Restoring a state before that
 	 * crashes. Leaves a real drag alone, unless always is set. */
 	void EndDrag(bool always = false);
-	/* Before QMainWindow::restoreState: Qt closes a group in the middle of it
-	 * and leaves its last dock floating, whatever the saved state says.
-	 * Without a group: all of them. */
-	void Ungroup(const QWidget *group = nullptr);
 	/* QMainWindow::saveState without old places. A dock that was in a group
 	 * leaves entries behind in Qt's layout. They are saved as well, and the
 	 * first one wins when the state is restored: the dock would be gone. */
 	QByteArray SaveState() const;
+	/* QMainWindow::restoreState for any number of floating groups. Qt 6.11
+	 * dissolves all groups before it restores the next one, so that only the
+	 * last one of the state would be left. */
+	bool Restore(const QByteArray &state);
+	/* At startup OBS has restored its state itself: once more if needed */
+	void RestoreStartup();
 	/* Restores the present arrangement once more. Floating docks flash up. */
 	void Renew();
 
@@ -108,6 +122,12 @@ private:
 	void UpdateGroupTitle(QWidget *group);
 	void SetGroupedDragging(bool on);
 	void DockBack(QDockWidget *dock);
+	/* Makes every dock of a group (without one: of all groups) float alone. Qt
+	 * closes a group in the middle of restoreState otherwise and leaves its
+	 * last dock floating, whatever the saved state says. */
+	void Ungroup(const QWidget *group = nullptr);
+	void MakeTabs(const QList<QDockWidget *> &docks, const QDockWidget *front);
+	void Unpark();
 	bool LayoutStuck() const;
 	void WatchReset();
 	void Tidy();
@@ -119,6 +139,8 @@ private:
 	/* A floating dock while another one is dragged over it */
 	QPointer<QDockWidget> hovered;
 	QRect hoveredGeometry;
+	/* Groups that are kept away from Qt while it restores another one */
+	QList<QPointer<QWidget>> parked;
 	bool ungrouping = false;
 	bool tidyPending = false;
 	bool groupsBeforeReset = false;

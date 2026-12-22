@@ -60,6 +60,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <utility>
 
 static QString T(const char *key)
 {
@@ -164,6 +165,68 @@ QList<QRectF> DockArrangementFields(const QJsonObject &monitor)
 	if (!custom.isEmpty())
 		return FieldsOfKey(custom);
 	return DockPatternFields(monitor.value(QStringLiteral("pattern")).toInt());
+}
+
+void DockField::Add(const QStringList &names, const QString &inFront)
+{
+	for (const QString &name : names)
+		if (!docks.contains(name))
+			docks << name;
+	front = inFront;
+}
+
+bool DockField::Remove(const QStringList &names)
+{
+	if (!docks.removeIf([&names](const QString &name) { return names.contains(name); }))
+		return false;
+	if (!docks.contains(front))
+		front = docks.value(0);
+	return true;
+}
+
+/* Whether a floating window is in a field of the editor. One that does not get
+ * as small as the field still starts in its corner. */
+bool InDockField(const QRect &window, const QScreen *screen, const QRectF &rel)
+{
+	const QRect avail = screen->availableGeometry();
+	const QRectF field(avail.x() + rel.x() * avail.width(), avail.y() + rel.y() * avail.height(),
+			   rel.width() * avail.width(), rel.height() * avail.height());
+	const QPointF corner = window.topLeft() - field.topLeft();
+	return field.contains(window.center()) || (std::abs(corner.x()) < 40 && std::abs(corner.y()) < 60);
+}
+
+QList<DockField> DockArrangementDocks(const QJsonObject &monitor)
+{
+	QList<DockField> list;
+	for (const QJsonValue &value : monitor.value(QStringLiteral("fields")).toArray()) {
+		DockField field;
+		if (value.isObject()) {
+			const QJsonObject o = value.toObject();
+			for (const QJsonValue &name : o.value(QStringLiteral("tabs")).toArray())
+				if (!name.toString().isEmpty())
+					field.docks << name.toString();
+			field.front = o.value(QStringLiteral("front")).toString();
+		} else if (!value.toString().isEmpty()) {
+			field.docks << value.toString();
+		}
+		if (!field.docks.contains(field.front))
+			field.front = field.docks.value(0);
+		list << field;
+	}
+	return list;
+}
+
+QJsonArray DockArrangementJson(const QList<DockField> &fields)
+{
+	QJsonArray array;
+	for (const DockField &field : fields) {
+		if (field.docks.size() > 1)
+			array.append(QJsonObject{{QStringLiteral("tabs"), QJsonArray::fromStringList(field.docks)},
+						 {QStringLiteral("front"), field.front}});
+		else
+			array.append(field.docks.value(0));
+	}
+	return array;
 }
 
 namespace {
@@ -313,8 +376,10 @@ static QRectF MonitorRect(const QRect &widget, const QSize &aspect)
 	return QRectF(area.center().x() - w / 2, area.center().y() - h / 2, w, h);
 }
 
-/* The selected monitor large, with the fields of its split: drop a dock
- * into a free field, drag it from one field to another, the x frees it */
+/* The selected monitor large, with the fields of its split: drop a dock into a
+ * field, drag it from one field to another, the x takes it out. Several docks
+ * in one field are tabs: a click brings one to the front, beside them all of
+ * them can be dragged at once. */
 class FieldsView : public QWidget {
 public:
 	explicit FieldsView(QWidget *parent) : QWidget(parent)
@@ -326,10 +391,11 @@ public:
 
 	QSize aspect = QSize(16, 9);
 	QList<QRectF> fields;
-	QStringList names; /* dock object name per field, "" free */
+	QList<DockField> docks; /* per field */
 	std::function<QString(const QString &)> titleOf;
-	std::function<void(int field, const QString &dock)> onDrop;
-	std::function<void(int field)> onClear;
+	std::function<void(int field, const QStringList &docks)> onDrop;
+	std::function<void(int field, const QString &dock)> onRemove;
+	std::function<void(int field, const QString &dock)> onFront;
 
 protected:
 	void paintEvent(QPaintEvent *) override
@@ -342,34 +408,37 @@ protected:
 		p.drawRoundedRect(screen, 10, 10);
 		for (int i = 0; i < fields.size(); i++) {
 			const QRectF r = FieldRect(i);
-			const QString name = names.value(i);
-			const bool hot = i == dropField || (i == hoverField && !name.isEmpty());
+			const qsizetype count = Names(i).size();
+			const bool hot = i == dropField || (i == hoverField && count);
 			p.setPen(QPen(hot ? kAccent : QColor(255, 255, 255, 90), hot ? 3 : 1.5,
-				      name.isEmpty() ? Qt::DashLine : Qt::SolidLine));
-			p.setBrush(name.isEmpty() ? QColor(255, 255, 255, i == dropField ? 30 : 10)
-						  : QColor(217, 46, 69, 70));
+				      count ? Qt::SolidLine : Qt::DashLine));
+			p.setBrush(count ? QColor(217, 46, 69, count > 1 ? 40 : 70)
+					 : QColor(255, 255, 255, i == dropField ? 30 : 10));
 			p.drawRoundedRect(r, 8, 8);
-			QFont f = font();
-			if (name.isEmpty()) {
+			p.setFont(font());
+			if (!count) {
 				p.setPen(QColor(255, 255, 255, 120));
-				p.setFont(f);
 				p.drawText(r, Qt::AlignCenter | Qt::TextWordWrap, T("DockEditor.DropHere"));
-			} else {
+				continue;
+			}
+			if (i == dropField) {
+				p.setPen(Qt::white);
+				p.drawText(r.adjusted(10, 10, -10, -10), Qt::AlignHCenter | Qt::AlignBottom,
+					   T("DockEditor.DropTab"));
+			}
+			if (count == 1) {
+				QFont f = font();
 				f.setBold(true);
 				f.setPointSizeF(f.pointSizeF() * 1.3);
 				p.setFont(f);
 				p.setPen(Qt::white);
 				p.drawText(r.adjusted(10, 10, -10, -10), Qt::AlignCenter | Qt::TextWordWrap,
-					   titleOf ? titleOf(name) : name);
-				/* x: free the field */
-				const QRectF x = CloseRect(i);
-				p.setPen(Qt::NoPen);
-				p.setBrush(QColor(0, 0, 0, i == hoverClose ? 200 : 120));
-				p.drawEllipse(x);
-				p.setPen(QPen(Qt::white, 2));
-				p.drawLine(x.center() + QPointF(-5, -5), x.center() + QPointF(5, 5));
-				p.drawLine(x.center() + QPointF(5, -5), x.center() + QPointF(-5, 5));
+					   Title(Names(i).first()));
+				PaintClose(p, i, 0);
+				continue;
 			}
+			for (int k = 0; k < count; k++)
+				PaintTab(p, i, k);
 		}
 	}
 
@@ -381,11 +450,8 @@ protected:
 
 	void dragMoveEvent(QDragMoveEvent *event) override
 	{
-		const int f = FieldAt(event->position());
-		/* One dock per field */
-		const bool free = f >= 0 && names.value(f).isEmpty();
-		dropField = free ? f : -1;
-		if (free)
+		dropField = FieldAt(event->position());
+		if (dropField >= 0)
 			event->acceptProposedAction();
 		else
 			event->ignore();
@@ -403,12 +469,12 @@ protected:
 		const int f = FieldAt(event->position());
 		dropField = -1;
 		update();
-		if (f < 0 || !names.value(f).isEmpty())
+		if (f < 0)
 			return;
-		const QString dock = QString::fromUtf8(event->mimeData()->data(QString::fromLatin1(kDockMime)));
+		const QString names = QString::fromUtf8(event->mimeData()->data(QString::fromLatin1(kDockMime)));
 		event->acceptProposedAction();
 		if (onDrop)
-			onDrop(f, dock);
+			onDrop(f, names.split(QChar('\n'), Qt::SkipEmptyParts));
 	}
 
 	void mouseMoveEvent(QMouseEvent *event) override
@@ -416,51 +482,70 @@ protected:
 		const QPointF pos = event->position();
 		if ((event->buttons() & Qt::LeftButton) && pressField >= 0 &&
 		    (pos.toPoint() - pressPos).manhattanLength() >= QApplication::startDragDistance()) {
-			/* Drag a placed dock into another field */
-			const QString name = names.value(pressField);
+			/* Drag a placed dock into another field, or all of this one */
+			QStringList names = Names(pressField);
+			if (pressTab >= 0)
+				names = names.mid(pressTab, 1);
 			pressField = -1;
-			if (!name.isEmpty()) {
+			if (!names.isEmpty()) {
 				auto *drag = new QDrag(this);
 				auto *mime = new QMimeData();
-				mime->setData(QString::fromLatin1(kDockMime), name.toUtf8());
+				mime->setData(QString::fromLatin1(kDockMime), names.join(QChar('\n')).toUtf8());
 				drag->setMimeData(mime);
 				drag->exec(Qt::MoveAction);
 			}
 			return;
 		}
-		int close = -1;
-		for (int i = 0; i < fields.size(); i++)
-			if (!names.value(i).isEmpty() && CloseRect(i).contains(pos))
-				close = i;
 		const int field = FieldAt(pos);
-		if (close != hoverClose || field != hoverField) {
-			hoverClose = close;
+		const int tab = TabAt(field, pos);
+		const bool close = tab >= 0 && CloseRect(field, tab).contains(pos);
+		if (field != hoverField || tab != hoverTab || close != hoverClose) {
 			hoverField = field;
-			setCursor(close >= 0 ? Qt::PointingHandCursor
-					     : (field >= 0 && !names.value(field).isEmpty() ? Qt::OpenHandCursor
-											    : Qt::ArrowCursor));
+			hoverTab = tab;
+			hoverClose = close;
+			setCursor(close ? Qt::PointingHandCursor
+					: (Names(field).isEmpty() ? Qt::ArrowCursor : Qt::OpenHandCursor));
 			update();
 		}
+	}
+
+	void leaveEvent(QEvent *) override
+	{
+		hoverField = hoverTab = -1;
+		hoverClose = false;
+		update();
 	}
 
 	void mousePressEvent(QMouseEvent *event) override
 	{
 		if (event->button() != Qt::LeftButton)
 			return;
-		for (int i = 0; i < fields.size(); i++) {
-			if (!names.value(i).isEmpty() && CloseRect(i).contains(event->position())) {
-				if (onClear)
-					onClear(i);
-				return;
-			}
+		const QPointF pos = event->position();
+		const int field = FieldAt(pos);
+		const int tab = TabAt(field, pos);
+		if (tab >= 0 && CloseRect(field, tab).contains(pos)) {
+			if (onRemove)
+				onRemove(field, Names(field).value(tab));
+			return;
 		}
-		pressField = FieldAt(event->position());
-		pressPos = event->position().toPoint();
+		pressField = field;
+		pressTab = tab;
+		pressPos = pos.toPoint();
 	}
 
-	void mouseReleaseEvent(QMouseEvent *) override { pressField = -1; }
+	void mouseReleaseEvent(QMouseEvent *event) override
+	{
+		const int field = std::exchange(pressField, -1);
+		if (event->button() == Qt::LeftButton && field >= 0 && pressTab >= 0 && Names(field).size() > 1 &&
+		    onFront)
+			onFront(field, Names(field).value(pressTab));
+	}
 
 private:
+	QStringList Names(int field) const { return docks.value(field).docks; }
+
+	QString Title(const QString &name) const { return titleOf ? titleOf(name) : name; }
+
 	QRectF FieldRect(int i) const
 	{
 		const QRectF s = MonitorRect(rect(), aspect).adjusted(8, 8, -8, -8);
@@ -470,10 +555,71 @@ private:
 			.adjusted(5, 5, -5, -5);
 	}
 
-	QRectF CloseRect(int i) const
+	/* One dock fills the field, several are listed one below the other */
+	QRectF TabRect(int i, int tab) const
 	{
 		const QRectF r = FieldRect(i);
-		return QRectF(r.right() - 32, r.top() + 8, 24, 24);
+		const qsizetype count = Names(i).size();
+		if (count < 2)
+			return r;
+		const double gap = 5;
+		const QRectF area = r.adjusted(12, 12, -12, -12);
+		const double h = std::clamp((area.height() - (count - 1) * gap) / count, 12.0, 36.0);
+		const double w = std::min(area.width(), 380.0);
+		const double top = area.center().y() - (count * h + (count - 1) * gap) / 2;
+		return QRectF(area.center().x() - w / 2, top + tab * (h + gap), w, h);
+	}
+
+	QRectF CloseRect(int i, int tab) const
+	{
+		const QRectF r = TabRect(i, tab);
+		if (Names(i).size() < 2)
+			return QRectF(r.right() - 32, r.top() + 8, 24, 24);
+		const double size = std::min(20.0, r.height() - 2);
+		return QRectF(r.right() - size - 8, r.center().y() - size / 2, size, size);
+	}
+
+	void PaintClose(QPainter &p, int i, int tab) const
+	{
+		const QRectF x = CloseRect(i, tab);
+		const double arm = x.width() * 0.21;
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(0, 0, 0, hoverClose && i == hoverField && tab == hoverTab ? 200 : 120));
+		p.drawEllipse(x);
+		p.setPen(QPen(Qt::white, 2));
+		p.drawLine(x.center() + QPointF(-arm, -arm), x.center() + QPointF(arm, arm));
+		p.drawLine(x.center() + QPointF(arm, -arm), x.center() + QPointF(-arm, arm));
+	}
+
+	void PaintTab(QPainter &p, int i, int tab) const
+	{
+		const QRectF r = TabRect(i, tab);
+		const QString name = Names(i)[tab];
+		const bool front = name == docks[i].front;
+		const bool hot = i == hoverField && tab == hoverTab;
+		p.setPen(QPen(hot ? kAccent : QColor(255, 255, 255, front ? 140 : 50), hot ? 2 : 1));
+		p.setBrush(front ? QColor(217, 46, 69, 170) : QColor(0, 0, 0, 110));
+		p.drawRoundedRect(r, 6, 6);
+
+		QRectF text = r.adjusted(12, 0, -36, 0);
+		if (front) {
+			/* Only where there is room for it */
+			const QString hint = T("DockEditor.InFront");
+			const double width = QFontMetricsF(font()).horizontalAdvance(hint) + 10;
+			if (text.width() > width + 120) {
+				p.setFont(font());
+				p.setPen(QColor(255, 255, 255, 170));
+				p.drawText(text, Qt::AlignRight | Qt::AlignVCenter, hint);
+				text.setRight(text.right() - width);
+			}
+		}
+		QFont f = font();
+		f.setBold(front);
+		p.setFont(f);
+		p.setPen(front ? QColor(Qt::white) : QColor(255, 255, 255, 180));
+		p.drawText(text, Qt::AlignLeft | Qt::AlignVCenter,
+			   QFontMetricsF(f).elidedText(Title(name), Qt::ElideRight, text.width()));
+		PaintClose(p, i, tab);
 	}
 
 	int FieldAt(const QPointF &pos) const
@@ -484,10 +630,22 @@ private:
 		return -1;
 	}
 
+	int TabAt(int field, const QPointF &pos) const
+	{
+		if (field < 0)
+			return -1;
+		for (int k = 0; k < Names(field).size(); k++)
+			if (TabRect(field, k).contains(pos))
+				return k;
+		return -1;
+	}
+
 	int dropField = -1;
 	int hoverField = -1;
-	int hoverClose = -1;
+	int hoverTab = -1;
+	bool hoverClose = false;
 	int pressField = -1;
+	int pressTab = -1;
 	QPoint pressPos;
 };
 
@@ -979,7 +1137,7 @@ private:
 struct MonitorSetup {
 	/* "3" for a built-in split, else the id of an own one */
 	QString key = QStringLiteral("1");
-	QStringList fields;
+	QList<DockField> fields;
 };
 
 class DockLayoutEditor : public QWidget {
@@ -1123,11 +1281,14 @@ private:
 		view->titleOf = [this](const QString &name) {
 			return TitleOf(name);
 		};
-		view->onDrop = [this](int field, const QString &dock) {
-			Assign(field, dock);
+		view->onDrop = [this](int field, const QStringList &docks) {
+			Assign(field, docks);
 		};
-		view->onClear = [this](int field) {
-			Clear(field);
+		view->onRemove = [this](int field, const QString &dock) {
+			Remove(field, dock);
+		};
+		view->onFront = [this](int field, const QString &dock) {
+			BringToFront(field, dock);
 		};
 		row->addWidget(view, 1);
 		row->addWidget(column(T("DockEditor.OwnPatterns"), true, customPatternBox, customFrame));
@@ -1224,8 +1385,9 @@ private:
 	bool IsPlaced(const QString &name) const
 	{
 		for (const MonitorSetup &m : setups)
-			if (m.fields.contains(name))
-				return true;
+			for (const DockField &f : m.fields)
+				if (f.docks.contains(name))
+					return true;
 		return false;
 	}
 
@@ -1254,10 +1416,57 @@ private:
 					? QString::number(std::clamp(o.value(QStringLiteral("pattern")).toInt(1), 0,
 								     DockPatternCount() - 1))
 					: custom;
-			for (const QJsonValue &v : o.value(QStringLiteral("fields")).toArray())
-				m.fields << v.toString();
+			m.fields = DockArrangementDocks(o);
 			Fit(m);
 			setups.insert(it.key(), m);
+		}
+		AddTabsMadeByHand();
+	}
+
+	/* Docks that were dragged onto a dock of a field belong to it as well, also
+	 * when they were in another field before */
+	void AddTabsMadeByHand()
+	{
+		QHash<const QWidget *, DockField *> homes;
+		QList<DockField *> all;
+		for (auto it = setups.begin(); it != setups.end(); ++it) {
+			const QScreen *screen = ScreenOf(it.key());
+			const QList<QRectF> rects = Fields(it.value().key);
+			QList<DockField> &fields = it.value().fields;
+			for (int f = 0; f < fields.size() && f < rects.size(); f++) {
+				all << &fields[f];
+				for (const QString &name : std::as_const(fields[f].docks)) {
+					const QDockWidget *d = Dock(name);
+					const QWidget *group = d ? FloatingGroup(d) : nullptr;
+					if (group && screen && !homes.contains(group) &&
+					    InDockField(group->geometry(), screen, rects[f]))
+						homes.insert(group, &fields[f]);
+				}
+			}
+		}
+		/* A group dragged away from its field as a whole */
+		for (DockField *field : std::as_const(all)) {
+			const QDockWidget *d = Dock(field->docks.value(0));
+			const QWidget *group = d ? FloatingGroup(d) : nullptr;
+			if (group && !homes.contains(group))
+				homes.insert(group, field);
+		}
+		const QList<QDockWidget *> known = Docks();
+		for (auto it = homes.begin(); it != homes.end(); ++it) {
+			const QWidget *group = it.key();
+			DockField *home = it.value();
+			for (const QDockWidget *d : known) {
+				const QString name = d->objectName();
+				if (FloatingGroup(d) != group || !d->toggleViewAction()->isChecked() ||
+				    home->docks.contains(name))
+					continue;
+				for (DockField *other : std::as_const(all))
+					other->Remove({name});
+				home->docks << name;
+			}
+			const QDockWidget *front = FrontDock(group);
+			if (front && home->docks.contains(front->objectName()))
+				home->front = front->objectName();
 		}
 	}
 
@@ -1266,11 +1475,11 @@ private:
 		QJsonObject root;
 		for (auto it = setups.begin(); it != setups.end(); ++it) {
 			bool any = false;
-			for (const QString &f : it.value().fields)
-				any = any || !f.isEmpty();
+			for (const DockField &f : it.value().fields)
+				any = any || !f.docks.isEmpty();
 			if (!any)
 				continue;
-			QJsonObject o{{QStringLiteral("fields"), QJsonArray::fromStringList(it.value().fields)}};
+			QJsonObject o{{QStringLiteral("fields"), DockArrangementJson(it.value().fields)}};
 			bool number = false;
 			const int pattern = it.value().key.toInt(&number);
 			if (number)
@@ -1289,7 +1498,7 @@ private:
 		while (m.fields.size() > n)
 			m.fields.removeLast();
 		while (m.fields.size() < n)
-			m.fields << QString();
+			m.fields << DockField();
 	}
 
 	MonitorSetup &Current()
@@ -1320,7 +1529,7 @@ private:
 		Fit(m);
 		UpdatePatternChecks();
 		view->fields = Fields(m.key);
-		view->names = m.fields;
+		view->docks = m.fields;
 		view->update();
 	}
 
@@ -1338,49 +1547,102 @@ private:
 
 	void PlaceAll(const MonitorSetup &m)
 	{
-		const QList<QRectF> rects = Fields(m.key);
-		for (int i = 0; i < m.fields.size() && i < rects.size(); i++)
-			Place(m.fields[i], rects[i]);
+		for (int i = 0; i < m.fields.size(); i++)
+			PlaceField(m, i, selectedScreen);
+	}
+
+	QDockWidget *Dock(const QString &name) const
+	{
+		return main && !name.isEmpty() ? main->findChild<QDockWidget *>(name) : nullptr;
 	}
 
 	/* Right away on the real monitor */
-	void Place(const QString &name, const QRectF &rel)
+	void PlaceField(const MonitorSetup &m, int field, QScreen *screen)
 	{
-		if (name.isEmpty() || !main || !selectedScreen)
+		const QList<QRectF> rects = Fields(m.key);
+		QList<QDockWidget *> docks;
+		for (const QString &name : m.fields.value(field).docks)
+			if (QDockWidget *d = Dock(name))
+				docks << d;
+		if (docks.isEmpty() || !screen || field >= rects.size())
 			return;
-		if (auto *d = main->findChild<QDockWidget *>(name))
-			DockSnap::Instance()->PlaceOnScreen(d, selectedScreen, rel);
-		/* The dock was raised: the editor stays in front */
+		DockSnap::Instance()->PlaceTabs(docks, Dock(m.fields[field].front), screen, rects[field]);
+		/* The docks were raised: the editor stays in front */
 		QTimer::singleShot(350, this, [this]() {
 			raise();
 			activateWindow();
 		});
 	}
 
-	void Assign(int field, const QString &dock)
+	void Assign(int field, const QStringList &docks)
 	{
 		MonitorSetup &m = Current();
-		if (field < 0 || field >= m.fields.size() || !m.fields[field].isEmpty())
+		if (field < 0 || field >= m.fields.size() || docks.isEmpty())
 			return;
-		/* From another field (here or on another monitor): that one is free now */
-		for (MonitorSetup &other : setups)
-			for (QString &f : other.fields)
-				if (f == dock)
-					f.clear();
-		m.fields[field] = dock;
-		Place(dock, Fields(m.key).value(field));
+		DockField &target = m.fields[field];
+		if (std::all_of(docks.begin(), docks.end(),
+				[&target](const QString &name) { return target.docks.contains(name); }))
+			return;
+		QString front = docks.last();
+		/* From another field, here or on another monitor. What stays there is
+		 * placed again: it may be a single dock now. */
+		QList<std::function<void()>> left;
+		for (auto it = setups.begin(); it != setups.end(); ++it) {
+			for (int i = 0; i < it.value().fields.size(); i++) {
+				DockField &other = it.value().fields[i];
+				if (&other == &target)
+					continue;
+				const QString otherFront = other.front;
+				if (!other.Remove(docks))
+					continue;
+				if (docks.contains(otherFront))
+					front = otherFront;
+				if (!other.docks.isEmpty())
+					left << [this, setup = &it.value(), i, screen = ScreenOf(it.key())]() {
+						PlaceField(*setup, i, screen);
+					};
+			}
+		}
+		target.Add(docks, front);
+		PlaceField(m, field, selectedScreen);
+		for (const auto &place : left)
+			place();
 		ShowCurrent();
 		RebuildChips();
 	}
 
-	void Clear(int field)
+	static QScreen *ScreenOf(const QString &name)
+	{
+		for (QScreen *s : QGuiApplication::screens())
+			if (s->name() == name)
+				return s;
+		return nullptr;
+	}
+
+	void Remove(int field, const QString &dock)
 	{
 		MonitorSetup &m = Current();
-		if (field < 0 || field >= m.fields.size())
+		if (field < 0 || field >= m.fields.size() || !m.fields[field].Remove({dock}))
 			return;
-		m.fields[field].clear();
+		/* A single dock stays where it is, a tab leaves the others */
+		if (!m.fields[field].docks.isEmpty()) {
+			if (QDockWidget *d = Dock(dock))
+				DockSnap::Instance()->TakeOut(d);
+			PlaceField(m, field, selectedScreen);
+		}
 		ShowCurrent();
 		RebuildChips();
+	}
+
+	void BringToFront(int field, const QString &dock)
+	{
+		MonitorSetup &m = Current();
+		if (field < 0 || field >= m.fields.size() || !m.fields[field].docks.contains(dock))
+			return;
+		m.fields[field].front = dock;
+		if (QDockWidget *d = Dock(dock))
+			RaiseTab(d);
+		ShowCurrent();
 	}
 
 	/* ---- Tab 2: own splits ---- */
@@ -1656,9 +1918,9 @@ private:
 		LayoutManager *lm = LayoutManager::Instance();
 		lm->SetBinding(layoutIndex, profileCombo->currentData().toString(),
 			       collectionCombo->currentData().toString());
-		lm->SetArrangement(layoutIndex, Arrangement());
 		/* The docks as they are now, into the layout */
 		lm->Overwrite(layoutIndex);
+		lm->SetArrangement(layoutIndex, Arrangement());
 		close();
 	}
 

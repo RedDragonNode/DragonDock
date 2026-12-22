@@ -301,6 +301,53 @@ void LayoutManager::Capture(DockLayout &layout) const
 {
 	layout.state = DockSnap::Instance()->SaveState();
 	layout.groups = DockSnap::Instance()->SaveGroups();
+	TrimArrangement(layout);
+}
+
+static QScreen *ScreenByName(const QString &name)
+{
+	for (QScreen *screen : QGuiApplication::screens())
+		if (screen->name() == name)
+			return screen;
+	return nullptr;
+}
+
+/* Docks the user has moved out of their field of the editor, or closed, before
+ * saving: the field would put them back when the layout is applied */
+void LayoutManager::TrimArrangement(DockLayout &layout) const
+{
+	if (!window || layout.arrangement.isEmpty())
+		return;
+	QJsonObject root = QJsonDocument::fromJson(layout.arrangement).object();
+	for (const QString &key : root.keys()) {
+		const QScreen *screen = ScreenByName(key);
+		if (!screen)
+			continue;
+		QJsonObject monitor = root.value(key).toObject();
+		const QList<QRectF> rects = DockArrangementFields(monitor);
+		QList<DockField> fields = DockArrangementDocks(monitor);
+		for (int f = 0; f < fields.size() && f < rects.size(); f++) {
+			QStringList gone;
+			const QWidget *shared = nullptr;
+			for (const QString &name : std::as_const(fields[f].docks)) {
+				const auto *dock = window->findChild<QDockWidget *>(name);
+				/* Not there right now, or shown and hidden by its plugin */
+				if (!dock || !Integration::Dock(name).tracked)
+					continue;
+				const QWidget *group = FloatingGroup(dock);
+				const QWidget *own = group ? group : dock;
+				if (!dock->toggleViewAction()->isChecked() || !own->isWindow() ||
+				    !InDockField(own->geometry(), screen, rects[f]) || (shared && own != shared))
+					gone << name;
+				else
+					shared = own;
+			}
+			fields[f].Remove(gone);
+		}
+		monitor.insert(QStringLiteral("fields"), DockArrangementJson(fields));
+		root.insert(key, monitor);
+	}
+	layout.arrangement = QJsonDocument(root).toJson(QJsonDocument::Compact);
 }
 
 void LayoutManager::Refresh()
@@ -324,7 +371,10 @@ void LayoutManager::RememberGroups()
 
 void LayoutManager::RestoreGroups()
 {
+	applying = true;
+	DockSnap::Instance()->RestoreStartup();
 	DockSnap::Instance()->RestoreGroups(lastGroups);
+	applying = false;
 }
 
 bool LayoutManager::NameExists(const QString &name) const
@@ -630,34 +680,27 @@ void LayoutManager::PlaceArrangement(int index)
 		return;
 	const QJsonObject root = QJsonDocument::fromJson(layouts[index].arrangement).object();
 	for (auto it = root.begin(); it != root.end(); ++it) {
-		QScreen *screen = nullptr;
-		for (QScreen *s : QGuiApplication::screens())
-			if (s->name() == it.key())
-				screen = s;
+		QScreen *screen = ScreenByName(it.key());
 		if (!screen)
 			continue;
 		const QJsonObject monitor = it.value().toObject();
-		const QList<QRectF> fields = DockArrangementFields(monitor);
-		const QJsonArray docks = monitor.value(QStringLiteral("fields")).toArray();
-		for (int f = 0; f < fields.size() && f < docks.size(); f++) {
-			const QString name = docks[f].toString();
-			if (name.isEmpty())
+		const QList<QRectF> rects = DockArrangementFields(monitor);
+		const QList<DockField> fields = DockArrangementDocks(monitor);
+		for (int f = 0; f < rects.size() && f < fields.size(); f++) {
+			QList<QDockWidget *> docks;
+			for (const QString &name : fields[f].docks)
+				if (auto *dock = window->findChild<QDockWidget *>(name))
+					docks << dock;
+			if (docks.isEmpty())
 				continue;
-			auto *dock = window->findChild<QDockWidget *>(name);
-			if (!dock)
+			/* Dragged onto docks elsewhere by hand: they stay together there */
+			const QWidget *group = FloatingGroup(docks.first());
+			if (group && !InDockField(group->geometry(), screen, rects[f]) &&
+			    std::all_of(docks.begin(), docks.end(),
+					[group](const QDockWidget *dock) { return FloatingGroup(dock) == group; }))
 				continue;
-			/* Saved as tabs with other docks: they stay together. The group is
-			 * put exactly into the field it is in, or left where it was saved */
-			if (const QWidget *group = FloatingGroup(dock)) {
-				const QRect avail = screen->availableGeometry();
-				const QRectF field(avail.x() + fields[f].x() * avail.width(),
-						   avail.y() + fields[f].y() * avail.height(),
-						   fields[f].width() * avail.width(),
-						   fields[f].height() * avail.height());
-				if (!field.contains(group->geometry().center()))
-					continue;
-			}
-			DockSnap::Instance()->PlaceOnScreen(dock, screen, fields[f], true);
+			DockSnap::Instance()->PlaceTabs(docks, window->findChild<QDockWidget *>(fields[f].front),
+							screen, rects[f], true);
 		}
 	}
 }
@@ -731,8 +774,7 @@ bool LayoutManager::Apply(int index)
 		return false;
 	SyncArea();
 	applying = true;
-	DockSnap::Instance()->Ungroup();
-	const bool ok = window->restoreState(layouts[index].state);
+	const bool ok = DockSnap::Instance()->Restore(layouts[index].state);
 	DockSnap::Instance()->RestoreGroups(layouts[index].groups);
 	/* The layout may have been saved with the bar elsewhere */
 	PlaceBar();

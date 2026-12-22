@@ -10,7 +10,9 @@ the Free Software Foundation; either version 2 of the License, or
 
 #include "dock-snap.hpp"
 
+#include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <util/config-file.h>
 
 #include <QAbstractNativeEventFilter>
 #include <QAction>
@@ -41,6 +43,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QPainterPath>
 #include <QPointer>
 #include <QScreen>
+#include <QTabBar>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -52,6 +55,7 @@ the Free Software Foundation; either version 2 of the License, or
 
 #include <algorithm>
 #include <functional>
+#include <utility>
 
 static QString T(const char *key)
 {
@@ -732,6 +736,25 @@ static QList<QDockWidget *> DocksInView(const QWidget *group)
 	return docks;
 }
 
+QDockWidget *FrontDock(const QWidget *group)
+{
+	return group ? DocksInView(group).value(0) : nullptr;
+}
+
+void RaiseTab(QDockWidget *dock)
+{
+	const QWidget *group = FloatingGroup(dock);
+	if (!group) {
+		dock->raise();
+		return;
+	}
+	for (QTabBar *bar : group->findChildren<QTabBar *>(QString(), Qt::FindDirectChildrenOnly))
+		for (int i = 0; i < bar->count(); i++)
+			/* Qt keeps the address of the dock with its tab */
+			if (bar->tabData(i).value<quintptr>() == reinterpret_cast<quintptr>(dock))
+				bar->setCurrentIndex(i);
+}
+
 /* Qt names a group after its front tab only. With docks side by side it has
  * no title, and Windows shows the one of the OBS window. */
 void DockSnap::UpdateGroupTitle(QWidget *group)
@@ -899,6 +922,7 @@ struct SavedPlace {
 };
 
 /* From QDockAreaLayout */
+constexpr quint8 SAVED_VISIBLE = 0x01;
 constexpr quint8 SAVED_FLOATING = 0x02;
 constexpr quint8 SAVED_IN_GROUP = 0x04;
 
@@ -964,6 +988,283 @@ QByteArray DockSnap::SaveState() const
 	return state;
 }
 
+/* A saved window state: the main window, the floating groups, the toolbars */
+struct StateParts {
+	QByteArray head;
+	QList<QByteArray> groups;
+	QList<QStringList> groupDocks;
+	QByteArray tail;
+};
+
+/* From QMainWindow, QDockAreaLayout */
+constexpr quint8 MARK_VERSION = 0xff;
+constexpr quint8 MARK_DOCKS = 0xfd;
+constexpr quint8 MARK_SEQUENCE = 0xfc;
+constexpr quint8 MARK_WIDGET = 0xfb;
+constexpr quint8 MARK_TABS = 0xfa;
+constexpr quint8 MARK_GROUP = 0xf9;
+constexpr int SAVED_NUMBERS = 4 * sizeof(qint32);
+
+/* Reads past a list of docks, with the lists in it */
+static bool SkipDocks(QDataStream &stream, QStringList *names = nullptr)
+{
+	quint8 marker = 0, orientation = 0;
+	qint32 front = 0, count = 0;
+	stream >> marker;
+	if (marker == MARK_TABS)
+		stream >> front;
+	else if (marker != MARK_SEQUENCE)
+		return false;
+	stream >> orientation >> count;
+	for (qint32 i = 0; i < count; i++) {
+		stream >> marker;
+		if (stream.status() != QDataStream::Ok)
+			return false;
+		if (marker == MARK_WIDGET) {
+			QString name;
+			quint8 flags = 0;
+			stream >> name >> flags;
+			stream.skipRawData(SAVED_NUMBERS);
+			if (names && !name.isEmpty())
+				*names << name;
+		} else if (marker == MARK_SEQUENCE) {
+			stream.skipRawData(SAVED_NUMBERS);
+			if (!SkipDocks(stream, names))
+				return false;
+		} else {
+			return false;
+		}
+	}
+	return stream.status() == QDataStream::Ok;
+}
+
+static bool SplitState(const QByteArray &state, StateParts &parts)
+{
+	QDataStream stream(state);
+	stream.setVersion(QDataStream::Qt_5_0);
+	qint32 versionMark = 0, version = 0, areas = 0;
+	quint8 marker = 0;
+	stream >> versionMark >> version >> marker >> areas;
+	if (versionMark != MARK_VERSION || marker != MARK_DOCKS)
+		return false;
+	for (qint32 i = 0; i < areas; i++) {
+		stream.skipRawData(3 * sizeof(qint32)); /* which one, its size */
+		if (!SkipDocks(stream))
+			return false;
+	}
+	stream.skipRawData(6 * sizeof(qint32)); /* size of the middle, the corners */
+	if (stream.status() != QDataStream::Ok)
+		return false;
+	qint64 pos = stream.device()->pos();
+	parts.head = state.left(pos);
+	while (pos < state.size() && static_cast<quint8>(state[pos]) == MARK_GROUP) {
+		stream.skipRawData(1 + SAVED_NUMBERS);
+		QStringList names;
+		if (!SkipDocks(stream, &names))
+			return false;
+		parts.groupDocks << names;
+		const qint64 end = stream.device()->pos();
+		parts.groups << state.mid(pos, end - pos);
+		pos = end;
+	}
+	parts.tail = state.mid(pos);
+	return true;
+}
+
+/* Qt skips entries without a name */
+static void ForgetPlaces(QByteArray &state, const QString &dock)
+{
+	const QByteArray name = SavedName(dock);
+	const QList<SavedPlace> places = SavedPlaces(state, name);
+	for (qsizetype i = places.size() - 1; i >= 0; i--)
+		state.replace(places[i].pos, name.size(), SavedName(QStringLiteral("")));
+}
+
+bool DockSnap::Restore(const QByteArray &state)
+{
+	if (!window)
+		return false;
+	/* Hidden first: each would be shown as a window of its own for a moment,
+	 * and that takes long */
+	QList<QPointer<QDockWidget>> unknown;
+	for (QDockWidget *dock : AllDocks(window)) {
+		if (!FloatingGroup(dock) || dock->isHidden())
+			continue;
+		/* The state does not show it again */
+		if (!state.contains(SavedName(dock->objectName())))
+			unknown << dock;
+		dock->hide();
+	}
+	Ungroup();
+	const auto showUnknown = [&unknown]() {
+		for (const QPointer<QDockWidget> &dock : std::as_const(unknown))
+			if (dock)
+				dock->show();
+	};
+	StateParts parts;
+	if (!SplitState(state, parts) || parts.groups.isEmpty()) {
+		const bool ok = window->restoreState(state);
+		showUnknown();
+		return ok;
+	}
+
+	/* Qt leaves docks out of a group that float and have no place in the main
+	 * window. Those that have one would keep it beside the group, and make the
+	 * main window larger. So first: neither floating nor placed. */
+	for (const QStringList &names : std::as_const(parts.groupDocks)) {
+		for (QDockWidget *dock : AllDocks(window)) {
+			if (!names.contains(dock->objectName()))
+				continue;
+			dock->hide();
+			if (dock->isWindow()) {
+				if (window->dockWidgetArea(dock) == Qt::NoDockWidgetArea)
+					window->addDockWidget(Qt::LeftDockWidgetArea, dock);
+				dock->setFloating(false);
+			}
+			window->removeDockWidget(dock);
+		}
+	}
+
+	/* One group per round. Those that are done wait below another window: Qt
+	 * does not find them there. They come back as soon as Qt has made the
+	 * window of the next group (see Unpark), or it would take their tab bars. */
+	QMainWindow parking;
+	bool ok = true;
+	for (qsizetype i = 0; i < parts.groups.size(); i++) {
+		QList<QPair<QPointer<QWidget>, QRect>> done;
+		if (i > 0) {
+			for (QWidget *group : GroupWindows(window)) {
+				done.append({group, group->geometry()});
+				parked << group;
+				group->setParent(&parking, group->windowFlags());
+			}
+		}
+		/* The docks of the groups to come would be docked until then, and make
+		 * the main window larger */
+		QByteArray head = parts.head;
+		for (qsizetype later = i + 1; later < parts.groups.size(); later++)
+			for (const QString &dock : std::as_const(parts.groupDocks[later]))
+				ForgetPlaces(head, dock);
+		ok = window->restoreState(head + parts.groups[i] + parts.tail) && ok;
+		Unpark();
+		for (const auto &[group, geometry] : done) {
+			if (!group)
+				continue;
+			group->setGeometry(geometry);
+			group->show();
+		}
+	}
+	showUnknown();
+	return ok;
+}
+
+void DockSnap::Unpark()
+{
+	const QList<QPointer<QWidget>> groups = std::exchange(parked, {});
+	for (const QPointer<QWidget> &group : groups)
+		if (group)
+			group->setParent(window, group->windowFlags());
+}
+
+static QByteArray SavedByObs(const char *name)
+{
+	config_t *config = obs_frontend_get_user_config();
+	const char *saved = config ? config_get_string(config, "BasicWindow", name) : nullptr;
+	return QByteArray::fromBase64(saved ? saved : "");
+}
+
+void DockSnap::RestoreStartup()
+{
+	const QByteArray state = SavedByObs("DockState");
+	StateParts parts;
+	if (!window || !SplitState(state, parts) || parts.groups.size() < 2)
+		return;
+	Restore(state);
+	window->layout()->activate();
+	/* The docks of the lost groups were docked meanwhile: they may have made the
+	 * window larger */
+	if (!window->isMaximized() && !window->isFullScreen())
+		window->restoreGeometry(SavedByObs("geometry"));
+}
+
+/* Tabs that float can only be made with the mouse in Qt. Or by restoring a
+ * state that has them. */
+void DockSnap::MakeTabs(const QList<QDockWidget *> &docks, const QDockWidget *front)
+{
+	EndDrag(true);
+	/* Out of the groups they are in. One that is left alone there floats alone. */
+	for (const QWidget *group : GroupWindows(window)) {
+		const QRect geometry = group->geometry();
+		QList<QDockWidget *> rest = group->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly);
+		if (!rest.removeIf([&docks](QDockWidget *dock) { return docks.contains(dock); }))
+			continue;
+		ungrouping = true;
+		for (QDockWidget *dock : docks)
+			if (FloatingGroup(dock) == group)
+				dock->setFloating(true);
+		if (rest.size() == 1) {
+			rest.first()->setFloating(true);
+			rest.first()->setGeometry(geometry);
+		}
+		ungrouping = false;
+	}
+
+	const QByteArray groups = SaveGroups();
+	QByteArray state = SaveState();
+	QByteArray list;
+	QDataStream stream(&list, QIODevice::WriteOnly);
+	stream.setVersion(QDataStream::Qt_5_0);
+	const QRect geometry = docks.first()->geometry();
+	/* A row with one item, the tabs: as Qt makes it when a dock is dropped */
+	stream << MARK_GROUP << geometry << MARK_SEQUENCE << quint8(Qt::Horizontal) << qint32(1) << MARK_SEQUENCE
+	       << qint32(0) << qint32(-1) << qint32(0) << qint32(0) << MARK_TABS
+	       << qint32(std::max<qsizetype>(0, docks.indexOf(front))) << quint8(Qt::Horizontal)
+	       << qint32(docks.size());
+	for (QDockWidget *dock : docks) {
+		if (const auto area = window->dockWidgetArea(dock); area != Qt::NoDockWidgetArea)
+			dock->setProperty(AREA_PROPERTY, static_cast<int>(area));
+		stream << MARK_WIDGET << dock->objectName() << quint8(SAVED_VISIBLE | SAVED_IN_GROUP) << qint32(0)
+		       << qint32(-1) << qint32(0) << qint32(QWIDGETSIZE_MAX);
+		/* Nowhere else */
+		ForgetPlaces(state, dock->objectName());
+	}
+	StateParts parts;
+	if (!SplitState(state, parts))
+		return;
+	Restore(parts.head + parts.groups.join() + list + parts.tail);
+	window->layout()->invalidate();
+	window->layout()->activate();
+	RestoreGroups(groups);
+}
+
+void DockSnap::PlaceTabs(const QList<QDockWidget *> &docks, QDockWidget *front, QScreen *screen, const QRectF &rel,
+			 bool keepOthers)
+{
+	if (!window || docks.isEmpty())
+		return;
+	const QWidget *group = FloatingGroup(docks.first());
+	bool together = group || docks.size() == 1;
+	for (QDockWidget *dock : docks)
+		together = together && FloatingGroup(dock) == group;
+	const bool others = group && GroupMembers(group).size() > docks.size();
+	if (docks.size() > 1 && (!together || (others && !keepOthers)))
+		MakeTabs(docks, front);
+	else if (front && !keepOthers)
+		RaiseTab(front);
+	PlaceOnScreen(docks.first(), screen, rel, docks.size() > 1 || keepOthers);
+}
+
+void DockSnap::TakeOut(QDockWidget *dock)
+{
+	const QWidget *group = FloatingGroup(dock);
+	if (!group)
+		return;
+	const QRect geometry = group->geometry().adjusted(40, 40, 0, 0);
+	EndDrag(true);
+	dock->setFloating(true);
+	dock->setGeometry(geometry);
+}
+
 void DockSnap::Renew()
 {
 	if (!window)
@@ -975,7 +1276,7 @@ void DockSnap::Renew()
 		if (dock->isVisible() && !dock->visibleRegion().isEmpty())
 			front << dock;
 	const QByteArray groups = SaveGroups();
-	window->restoreState(SaveState());
+	Restore(SaveState());
 	/* It has the size from before a drag */
 	window->layout()->invalidate();
 	window->layout()->activate();
@@ -1076,8 +1377,12 @@ bool DockSnap::eventFilter(QObject *watched, QEvent *event)
 {
 	/* Docks added later (plugins, canvas docks) */
 	if (watched == window && event->type() == QEvent::ChildAdded) {
-		if (auto *dock = qobject_cast<QDockWidget *>(static_cast<QChildEvent *>(event)->child()))
+		QObject *child = static_cast<QChildEvent *>(event)->child();
+		if (auto *dock = qobject_cast<QDockWidget *>(child))
 			Watch(dock);
+		/* The window of a floating group, not yet known as one */
+		else if (child->isWidgetType() && static_cast<QWidget *>(child)->windowType() == Qt::Tool)
+			Unpark();
 		return false;
 	}
 	if (watched == window && event->type() == QEvent::Resize) {
