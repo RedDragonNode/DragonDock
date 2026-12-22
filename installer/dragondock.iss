@@ -2,7 +2,7 @@
 ; Copyright (C) 2026 RedDragonNode - GPL v2 or later
 ;
 ; Build (from the repository root, after building RelWithDebInfo):
-;   ISCC.exe /DVersion=1.0.0 installer\dragondock.iss
+;   ISCC.exe /DVersion=1.1.0 installer\dragondock.iss
 ; Optional: /DBuildDir=<folder with dragondock.dll> /DOutputDir=<folder>
 ;
 ; Installs into C:\ProgramData\obs-studio\plugins\dragondock (OBS 30+ layout:

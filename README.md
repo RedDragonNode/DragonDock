@@ -96,7 +96,7 @@ The installer is built with [Inno Setup 6](https://jrsoftware.org/isinfo.php) fr
 
 ```
 cd installer
-ISCC.exe /DVersion=1.0.0 dragondock.iss
+ISCC.exe /DVersion=1.1.0 dragondock.iss
 ```
 
 ## License
