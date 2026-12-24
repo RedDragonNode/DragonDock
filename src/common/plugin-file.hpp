@@ -15,7 +15,8 @@ the Free Software Foundation; either version 2 of the License, or
 
 /* A file of the plugin's data folder (obs_module_file), empty if missing */
 QString PluginFilePath(const char *file);
-/* An icon of the plugin's data folder, like "icons/rename.svg" */
+/* An icon of the plugin's data folder, like "icons/rename.svg". Its white
+ * (#FFFFFF) turns dark with a light OBS theme; #FFF always stays white. */
 QIcon PluginIcon(const char *file);
 /* A text of the plugin's locale (obs_module_text) */
 QString PluginText(const char *key);

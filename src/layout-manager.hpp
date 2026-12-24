@@ -120,6 +120,8 @@ public:
 signals:
 	void Changed();
 	void SettingsRequested();
+	/* Another OBS theme, maybe light instead of dark */
+	void ThemeChanged();
 	/* A layout was restored (after restoreState) */
 	void Applied();
 
@@ -161,4 +163,5 @@ public:
 
 private:
 	void Rebuild();
+	void ApplyStyle();
 };

@@ -845,11 +845,26 @@ LayoutBar::LayoutBar(QWidget *parent) : QToolBar(parent)
 	toggleViewAction()->setVisible(false);
 	setContextMenuPolicy(Qt::PreventContextMenu);
 
+	ApplyStyle();
+
+	/* Remember where the user dragged the bar, and lay the buttons out anew */
+	connect(this, &QToolBar::orientationChanged, this, [this]() {
+		LayoutManager::Instance()->Save();
+		QMetaObject::invokeMethod(this, &LayoutBar::Rebuild, Qt::QueuedConnection);
+	});
+
+	/* Queued: a button of this bar may be what triggered the change */
+	connect(LayoutManager::Instance(), &LayoutManager::Changed, this, &LayoutBar::Rebuild, Qt::QueuedConnection);
+	connect(LayoutManager::Instance(), &LayoutManager::ThemeChanged, this, &LayoutBar::ApplyStyle);
+	Rebuild();
+}
+
+void LayoutBar::ApplyStyle()
+{
+	/* A style sheet needs files: PluginIcon cannot colour these for it */
+	const bool dark = obs_frontend_is_theme_dark();
 	auto path = [](const char *file) {
-		char *p = obs_module_file(file);
-		QString result = QString::fromUtf8(p ? p : "");
-		bfree(p);
-		return result.replace(QChar('\\'), QChar('/'));
+		return PluginFilePath(file).replace(QChar('\\'), QChar('/'));
 	};
 	/* Own grip (the dots) and button sizes, independent of the OBS theme.
 	 * The air around the buttons comes from the layout in Rebuild(). */
@@ -862,17 +877,8 @@ LayoutBar::LayoutBar(QWidget *parent) : QToolBar(parent)
 			       "QToolBar#dragondockLayoutBar QToolButton { margin: 0px; padding: 6px 14px 6px 10px;"
 			       " min-height: 24px; }"
 			       "QToolBar#dragondockLayoutBar QToolButton[iconOnly=\"true\"] { padding: 6px; }")
-			.arg(path("icons/grip.svg"), path("icons/grip-vertical.svg")));
-
-	/* Remember where the user dragged the bar, and lay the buttons out anew */
-	connect(this, &QToolBar::orientationChanged, this, [this]() {
-		LayoutManager::Instance()->Save();
-		QMetaObject::invokeMethod(this, &LayoutBar::Rebuild, Qt::QueuedConnection);
-	});
-
-	/* Queued: a button of this bar may be what triggered the change */
-	connect(LayoutManager::Instance(), &LayoutManager::Changed, this, &LayoutBar::Rebuild, Qt::QueuedConnection);
-	Rebuild();
+			.arg(path(dark ? "icons/grip.svg" : "icons/grip-light.svg"),
+			     path(dark ? "icons/grip-vertical.svg" : "icons/grip-vertical-light.svg")));
 }
 
 void LayoutBar::Rebuild()

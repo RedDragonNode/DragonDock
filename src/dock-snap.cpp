@@ -294,6 +294,15 @@ QString DockSnapScreenNumber(QScreen *screen, int index)
 	return ScreenNumber(screen, index);
 }
 
+void PaintDarkGround(QPainter &p, const QRectF &rect, double radius)
+{
+	if (obs_frontend_is_theme_dark())
+		return;
+	p.setPen(Qt::NoPen);
+	p.setBrush(QColor(43, 43, 43));
+	p.drawRoundedRect(rect, radius, radius);
+}
+
 namespace {
 
 /* The monitors as arranged in Windows; a click selects one */
@@ -325,6 +334,7 @@ protected:
 			const QRectF r = Map(screen->geometry());
 			const bool isSelected = screen == selected;
 			const bool isHover = screen == hover;
+			PaintDarkGround(p, r, 4);
 			p.setPen(QPen(isSelected ? kAccent.lighter(130) : QColor(255, 255, 255, isHover ? 110 : 60),
 				      1.5));
 			p.setBrush(isSelected ? kAccent : QColor(255, 255, 255, isHover ? 45 : 25));
@@ -436,8 +446,12 @@ public:
 	{
 		setAttribute(Qt::WA_DeleteOnClose);
 		setObjectName(QStringLiteral("dragondockSnapPopup"));
-		setStyleSheet(QStringLiteral("#dragondockSnapPopup { background: #1b1b1b; border: 1px solid #4a1018;"
-					     " border-radius: 10px; }"));
+		QString style = QStringLiteral("#dragondockSnapPopup { background: #1b1b1b; border: 1px solid #4a1018;"
+					       " border-radius: 10px; }");
+		/* Always dark: the dark text of a light theme would not be readable */
+		if (!obs_frontend_is_theme_dark())
+			style += QStringLiteral("#dragondockSnapPopup QLabel { color: #e0e0e0; }");
+		setStyleSheet(style);
 
 		auto *layout = new QVBoxLayout(this);
 		layout->setContentsMargins(12, 10, 12, 10);

@@ -284,6 +284,12 @@ private:
 	QList<QLayoutItem *> items;
 };
 
+/* Grey explanations, readable on light and dark */
+QString HintStyle()
+{
+	return obs_frontend_is_theme_dark() ? QStringLiteral("color: #999") : QStringLiteral("color: #555");
+}
+
 /* A dock in the list: drag it into a field */
 class DockChip : public QLabel {
 public:
@@ -292,10 +298,12 @@ public:
 		  dockName(dockName)
 	{
 		setCursor(Qt::OpenHandCursor);
-		setStyleSheet(QStringLiteral(
-			"QLabel { padding: 8px 14px; border-radius: 6px;"
-			" border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.06); }"
-			"QLabel:hover { border-color: #D92E45; background: rgba(217,46,69,0.18); }"));
+		setStyleSheet(
+			QStringLiteral("QLabel { padding: 8px 14px; border-radius: 6px;"
+				       " border: 1px solid rgba(%1,0.25); background: rgba(%1,0.06); }"
+				       "QLabel:hover { border-color: #D92E45; background: rgba(217,46,69,0.18); }")
+				.arg(obs_frontend_is_theme_dark() ? QStringLiteral("255,255,255")
+								  : QStringLiteral("0,0,0")));
 	}
 
 protected:
@@ -343,6 +351,7 @@ protected:
 		QPainter p(this);
 		p.setRenderHint(QPainter::Antialiasing);
 		const QRectF frame = QRectF(rect()).adjusted(2, 2, -2, -2);
+		PaintDarkGround(p, frame, 6);
 		p.setPen(QPen(isChecked() ? kAccent : QColor(255, 255, 255, underMouse() ? 120 : 60), 2));
 		p.setBrush(isChecked() ? QColor(217, 46, 69, 40) : Qt::transparent);
 		p.drawRoundedRect(frame, 6, 6);
@@ -403,6 +412,7 @@ protected:
 		QPainter p(this);
 		p.setRenderHint(QPainter::Antialiasing);
 		const QRectF screen = MonitorRect(rect(), aspect);
+		PaintDarkGround(p, screen, 10);
 		p.setPen(QPen(QColor(255, 255, 255, 70), 2));
 		p.setBrush(QColor(0, 0, 0, 90));
 		p.drawRoundedRect(screen, 10, 10);
@@ -689,6 +699,7 @@ protected:
 		QPainter p(this);
 		p.setRenderHint(QPainter::Antialiasing);
 		const QRectF screen = MonitorRect(rect(), aspect);
+		PaintDarkGround(p, screen, 10);
 		p.setPen(QPen(QColor(255, 255, 255, 70), 2));
 		p.setBrush(QColor(0, 0, 0, 90));
 		p.drawRoundedRect(screen, 10, 10);
@@ -1241,7 +1252,7 @@ private:
 		bindCol->addLayout(bind);
 		auto *bindInfo = new QLabel(T("DockEditor.BindInfo"), bindBlock);
 		bindInfo->setWordWrap(true);
-		bindInfo->setStyleSheet(QStringLiteral("color: #999"));
+		bindInfo->setStyleSheet(HintStyle());
 		bindCol->addWidget(bindInfo);
 		head->bindBlock = bindBlock;
 
@@ -1259,7 +1270,7 @@ private:
 
 		head->docksTitle = SectionTitle(T("DockEditor.Docks"), head);
 		head->emptyLabel = new QLabel(T("DockEditor.AllPlaced"), head);
-		head->emptyLabel->setStyleSheet(QStringLiteral("color: #999"));
+		head->emptyLabel->setStyleSheet(HintStyle());
 		outer->addWidget(head);
 
 		/* Windows splits left, the monitor in the middle, own splits right,
@@ -1670,7 +1681,7 @@ private:
 		auto *right = new QVBoxLayout();
 		auto *help = new QLabel(T("DockEditor.SplitHelp"), page);
 		help->setWordWrap(true);
-		help->setStyleSheet(QStringLiteral("color: #999"));
+		help->setStyleSheet(HintStyle());
 		/* Help and tools stay at the top, the empty hint takes the rest */
 		help->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 		right->addWidget(help);
@@ -1695,7 +1706,7 @@ private:
 		right->addWidget(splitCanvas, 1);
 		emptySplits = new QLabel(T("DockEditor.SplitEmpty"), page);
 		emptySplits->setAlignment(Qt::AlignCenter);
-		emptySplits->setStyleSheet(QStringLiteral("color: #999"));
+		emptySplits->setStyleSheet(HintStyle());
 		right->addWidget(emptySplits, 1);
 		outer->addLayout(right, 1);
 

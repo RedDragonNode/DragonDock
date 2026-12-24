@@ -21,6 +21,8 @@ the Free Software Foundation; either version 2 of the License, or
 
 class QDockWidget;
 class QMainWindow;
+class QPainter;
+class QRectF;
 class QScreen;
 class QString;
 
@@ -30,6 +32,10 @@ QString DockSnapScreenNumber(QScreen *screen, int index);
 class QWidget;
 QWidget *CreateDockSnapMonitorMap(QScreen *obsScreen, QScreen *selected, std::function<void(QScreen *)> onSelect,
 				  QWidget *parent);
+
+/* Monitors and fields are drawn in white on a dark ground. A light OBS theme
+ * has none: this paints it first. Nothing to do with a dark theme. */
+void PaintDarkGround(QPainter &p, const QRectF &rect, double radius);
 
 /* Every dock of the OBS window, also those in a floating window with tabs:
  * Qt puts these into a window of their own, between OBS and the dock */

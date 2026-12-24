@@ -174,6 +174,9 @@ static void frontend_event(enum obs_frontend_event event, void *)
 		/* A layout bound to this profile arranges the docks */
 		QTimer::singleShot(800, []() { LayoutManager::Instance()->ApplyBound(); });
 		break;
+	case OBS_FRONTEND_EVENT_THEME_CHANGED:
+		emit LayoutManager::Instance() -> ThemeChanged();
+		break;
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING: {
 		if (scenesDock)
 			scenesDock->Refresh();

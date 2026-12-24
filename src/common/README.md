@@ -9,6 +9,8 @@ This folder holds code that DragonCast and DragonDock both use. It is kept apart
 | `obs-style.*` | Source icons, row size and theme classes taken from the running OBS |
 | `ask.*` | Yes/no question with buttons in the OBS language |
 
+Icons in `data/icons/` are SVG files for dark themes. Everything that is `#FFFFFF` (written like this, in capitals) turns dark with a light OBS theme. Use `#FFF` for white that must stay white, for example on a red circle.
+
 Rules:
 
 - Nothing here may include plugin files outside `src/common/`.
