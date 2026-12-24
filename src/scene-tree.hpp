@@ -28,6 +28,8 @@ struct SceneEntry {
 struct FolderEntry {
 	QString id;
 	QString label; /* path like "Gaming / Pausen" */
+	QString name;  /* only "Pausen" */
+	int depth = 0; /* 0 = top level */
 };
 
 /* Scene list with folders and colours, used by the DragonDock scenes dock
@@ -47,10 +49,12 @@ public:
 	void SetScenes(const QList<SceneEntry> &scenes, const QString &currentUuid);
 	QString SelectedSceneUuid() const;
 
+	/* Asks for the name and the folder the new one goes into */
 	void AddFolder();
 
-	/* Folders for the "new scene" dialog, and the one that fits the current
-	 * selection (the selected folder or the folder of the selected scene) */
+	/* Folders for the "new scene" and "new folder" dialogs, and the one that
+	 * fits the current selection (the selected folder or the folder of the
+	 * selected scene) */
 	QList<FolderEntry> Folders() const;
 	QString CurrentFolderId() const;
 	/* Put a scene into a folder; works also before the scene shows up */

@@ -17,7 +17,9 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPushButton>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -25,6 +27,68 @@ the Free Software Foundation; either version 2 of the License, or
 static QString T(const char *key)
 {
 	return QString::fromUtf8(obs_module_text(key));
+}
+
+enum FolderRoles { NameRole = Qt::UserRole + 1, DepthRole };
+
+/* The open list shows the folders like the tree does: only the name, indented
+ * by level. The closed box shows the whole path. */
+class FolderDelegate : public QStyledItemDelegate {
+public:
+	using QStyledItemDelegate::QStyledItemDelegate;
+
+protected:
+	void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
+	{
+		QStyledItemDelegate::initStyleOption(option, index);
+		const QString name = index.data(NameRole).toString();
+		if (name.isEmpty())
+			return;
+		option->text = name;
+		const int indent = 16 * index.data(DepthRole).toInt();
+		if (indent <= 0)
+			return;
+		/* An icon with free space on its left moves icon and text, but not
+		 * the background of the row */
+		const QSize size = option->decorationSize;
+		const qreal ratio = option->widget ? option->widget->devicePixelRatioF() : 1.0;
+		const QSize wide(size.width() + indent, size.height());
+		QPixmap pixmap(wide * ratio);
+		pixmap.setDevicePixelRatio(ratio);
+		pixmap.fill(Qt::transparent);
+		QPainter painter(&pixmap);
+		option->icon.paint(&painter, QRect(QPoint(indent, 0), size));
+		painter.end();
+		option->icon = QIcon(pixmap);
+		option->decorationSize = wide;
+	}
+};
+
+static QComboBox *FolderBox(const QList<FolderEntry> &folders, const QString &defaultFolder, QWidget *parent)
+{
+	auto *box = new QComboBox(parent);
+	box->addItem(T("NewScene.NoFolder"), QString());
+	for (const FolderEntry &f : folders) {
+		box->addItem(PluginIcon("icons/folder.svg"), f.label, f.id);
+		box->setItemData(box->count() - 1, f.name, NameRole);
+		box->setItemData(box->count() - 1, f.depth, DepthRole);
+	}
+	box->setItemDelegate(new FolderDelegate(box));
+	box->setCurrentIndex(std::max(0, box->findData(defaultFolder)));
+	box->setEnabled(!folders.isEmpty());
+	return box;
+}
+
+/* OK and Cancel; no OK without a name */
+static void AddButtons(QDialog *dialog, QVBoxLayout *layout, QLineEdit *name)
+{
+	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+	layout->addWidget(buttons);
+	QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+	QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+	QObject::connect(name, &QLineEdit::textChanged, dialog, [buttons](const QString &text) {
+		buttons->button(QDialogButtonBox::Ok)->setEnabled(!text.trimmed().isEmpty());
+	});
 }
 
 NewSceneDialog::NewSceneDialog(const QString &defaultName, const QList<FolderEntry> &folders,
@@ -41,12 +105,7 @@ NewSceneDialog::NewSceneDialog(const QString &defaultName, const QList<FolderEnt
 	name->selectAll();
 	form->addRow(T("Canvas.SceneName"), name);
 
-	folder = new QComboBox(this);
-	folder->addItem(T("NewScene.NoFolder"), QString());
-	for (const FolderEntry &f : folders)
-		folder->addItem(PluginIcon("icons/folder.svg"), f.label, f.id);
-	folder->setCurrentIndex(std::max(0, folder->findData(defaultFolder)));
-	folder->setEnabled(!folders.isEmpty());
+	folder = FolderBox(folders, defaultFolder, this);
 	form->addRow(T("NewScene.Folder"), folder);
 
 	/* Only for canvas scenes: switch along with an OBS scene */
@@ -60,13 +119,7 @@ NewSceneDialog::NewSceneDialog(const QString &defaultName, const QList<FolderEnt
 	}
 	layout->addLayout(form);
 
-	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-	layout->addWidget(buttons);
-	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-	connect(name, &QLineEdit::textChanged, this, [buttons](const QString &text) {
-		buttons->button(QDialogButtonBox::Ok)->setEnabled(!text.trimmed().isEmpty());
-	});
+	AddButtons(this, layout, name);
 }
 
 QString NewSceneDialog::Name() const
@@ -82,4 +135,35 @@ QString NewSceneDialog::FolderId() const
 QString NewSceneDialog::LinkedScene() const
 {
 	return link ? link->currentData().toString() : QString();
+}
+
+NewFolderDialog::NewFolderDialog(const QString &defaultName, const QList<FolderEntry> &folders,
+				 const QString &defaultFolder, QWidget *parent)
+	: QDialog(parent)
+{
+	setWindowTitle(T("NewFolder.Title"));
+	setMinimumWidth(420);
+
+	auto *layout = new QVBoxLayout(this);
+	auto *form = new QFormLayout();
+
+	name = new QLineEdit(defaultName, this);
+	name->selectAll();
+	form->addRow(T("NewFolder.Name"), name);
+
+	folder = FolderBox(folders, defaultFolder, this);
+	form->addRow(T("NewFolder.Parent"), folder);
+	layout->addLayout(form);
+
+	AddButtons(this, layout, name);
+}
+
+QString NewFolderDialog::Name() const
+{
+	return name->text().trimmed();
+}
+
+QString NewFolderDialog::FolderId() const
+{
+	return folder->currentData().toString();
 }

@@ -35,3 +35,20 @@ private:
 	QComboBox *folder;
 	QComboBox *link = nullptr;
 };
+
+/* Name of a new folder and the folder it goes into */
+class NewFolderDialog : public QDialog {
+	Q_OBJECT
+
+public:
+	NewFolderDialog(const QString &defaultName, const QList<FolderEntry> &folders, const QString &defaultFolder,
+			QWidget *parent = nullptr);
+
+	QString Name() const;
+	/* Empty: top level */
+	QString FolderId() const;
+
+private:
+	QLineEdit *name;
+	QComboBox *folder;
+};

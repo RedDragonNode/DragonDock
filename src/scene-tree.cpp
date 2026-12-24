@@ -10,6 +10,7 @@ the Free Software Foundation; either version 2 of the License, or
 
 #include "scene-tree.hpp"
 #include "layout-manager.hpp"
+#include "new-scene-dialog.hpp"
 
 #include <obs-module.h>
 
@@ -404,14 +405,25 @@ void SceneTree::AddFolder()
 	for (int i = 2; used.contains(name); i++)
 		name = T("SceneTree.NewFolder") + QStringLiteral(" %1").arg(i);
 
+	NewFolderDialog dialog(name, Folders(), CurrentFolderId(), this);
+	if (dialog.exec() != QDialog::Accepted || dialog.Name().isEmpty())
+		return;
+
 	updating = true;
-	QTreeWidgetItem *folder = NewFolder(name);
-	insertTopLevelItem(0, folder);
+	QTreeWidgetItem *folder = NewFolder(dialog.Name());
+	/* Looked up now: the tree may have been rebuilt while the dialog was open */
+	QTreeWidgetItem *parent = FindFolder(dialog.FolderId());
+	if (parent) {
+		parent->insertChild(0, folder);
+		parent->setExpanded(true);
+	} else {
+		insertTopLevelItem(0, folder);
+	}
 	folder->setExpanded(true);
 	updating = false;
 	StoreModel();
 	setCurrentItem(folder);
-	editItem(folder);
+	scrollToItem(folder);
 }
 
 void SceneTree::RemoveSelected()
@@ -530,7 +542,8 @@ QList<FolderEntry> SceneTree::Folders() const
 			QStringList path;
 			for (QTreeWidgetItem *p = *it; p; p = p->parent())
 				path.prepend(p->text(0));
-			folders.append({(*it)->data(0, UuidRole).toString(), path.join(QStringLiteral(" / "))});
+			folders.append({(*it)->data(0, UuidRole).toString(), path.join(QStringLiteral(" / ")),
+					(*it)->text(0), static_cast<int>(path.size()) - 1});
 		}
 		++it;
 	}
