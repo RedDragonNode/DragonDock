@@ -13,6 +13,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include "scene-tree.hpp"
 #include "layout-manager.hpp"
 #include "new-scene-dialog.hpp"
+#include "obs-style.hpp"
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -21,6 +22,8 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QStyleOptionToolButton>
+#include <QStylePainter>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -29,14 +32,42 @@ static QString T(const char *key)
 	return QString::fromUtf8(obs_module_text(key));
 }
 
-static QToolButton *IconButton(const char *icon, const QString &tip, QWidget *parent)
+/* The bin of the OBS sources dock; the active theme brings the icon. It has no
+ * margin like our own icons: drawn at its own size (16), in a button as large as
+ * the others. */
+class BinButton : public QToolButton {
+public:
+	explicit BinButton(QWidget *parent) : QToolButton(parent)
+	{
+		/* Only seen with a theme that has no bin */
+		setIcon(PluginIcon("icons/remove.svg"));
+		ObsStyle::AddClass(this, QStringLiteral("icon-trash"));
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QStylePainter painter(this);
+		QStyleOptionToolButton option;
+		initStyleOption(&option);
+		option.iconSize = QSize(16, 16);
+		painter.drawComplexControl(QStyle::CC_ToolButton, option);
+	}
+};
+
+static QToolButton *SetUp(QToolButton *b, const QString &tip)
 {
-	auto *b = new QToolButton(parent);
-	b->setIcon(PluginIcon(icon));
 	b->setIconSize(QSize(18, 18));
 	b->setToolTip(tip);
 	b->setAutoRaise(true);
 	return b;
+}
+
+static QToolButton *IconButton(const char *icon, const QString &tip, QWidget *parent)
+{
+	auto *b = new QToolButton(parent);
+	b->setIcon(PluginIcon(icon));
+	return SetUp(b, tip);
 }
 
 ScenesDock::ScenesDock(QWidget *parent) : QWidget(parent)
@@ -52,7 +83,7 @@ ScenesDock::ScenesDock(QWidget *parent) : QWidget(parent)
 	buttons->setContentsMargins(4, 2, 4, 4);
 	auto *addScene = IconButton("icons/scene-add.svg", T("SceneTree.AddScene"), this);
 	auto *addFolder = IconButton("icons/folder-add.svg", T("SceneTree.AddFolder"), this);
-	auto *remove = IconButton("icons/remove.svg", T("SceneTree.Remove"), this);
+	auto *remove = SetUp(new BinButton(this), T("SceneTree.Remove"));
 	auto *rename = IconButton("icons/rename.svg", T("Canvas.Rename"), this);
 	auto *color = IconButton("icons/palette.svg", T("SceneTree.Color"), this);
 	color->setPopupMode(QToolButton::InstantPopup);
